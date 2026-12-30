@@ -36,6 +36,7 @@ interface AuthContextValue {
   authReady: boolean;
   needsSetup: boolean;
   hasRecoveryCode: boolean;
+  serverUnavailable: boolean;
   authError: string | null;
   isAdmin: boolean;
   isAccountingAuthorized: boolean;
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [hasRecoveryCode, setHasRecoveryCode] = useState(false);
+  const [serverUnavailable, setServerUnavailable] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const idleTimerRef = useRef<number | null>(null);
 
@@ -68,8 +70,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       setNeedsSetup(Boolean(status.needsSetup));
       setHasRecoveryCode(Boolean(status.hasRecoveryCode));
+      setServerUnavailable(false);
     } catch {
       setNeedsSetup(false);
+      setServerUnavailable(true);
     } finally {
       setAuthReady(true);
     }
@@ -190,6 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authReady,
         needsSetup,
         hasRecoveryCode,
+        serverUnavailable,
         authError,
         isAdmin,
         isAccountingAuthorized,

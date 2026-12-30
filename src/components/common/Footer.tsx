@@ -1,5 +1,5 @@
 import React from 'react';
-import { Phone, Mail, MessageCircle, Lock } from 'lucide-react';
+import { Phone, Mail, MessageCircle, LayoutDashboard } from 'lucide-react';
 import { usePublicData } from '../../context/PublicDataContext';
 import { getWhatsAppUrl, OFFICIAL_CENTER } from '../../lib/constants';
 import type { PageRoute } from '../../types';
@@ -133,11 +133,11 @@ export function Footer({ onNavigate }: FooterProps) {
           <div className="flex items-center gap-5">
             <button
               type="button"
-              onClick={() => onNavigate('login')}
+              onClick={() => onNavigate('admin')}
               className="inline-flex items-center gap-1.5 hover:text-emerald-300 transition-colors"
             >
-              <Lock className="w-3.5 h-3.5" />
-              Espace professionnel
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              Administration
             </button>
           </div>
         </div>

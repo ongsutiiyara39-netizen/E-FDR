@@ -1,13 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Search, MessageCircle, AlertCircle } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
 import { OrderStatusBadge } from '../common/StatusBadge';
-import { ApiError, apiFetch } from '../../lib/apiClient';
 import {
   formatTimestampFR,
   getWhatsAppUrl,
   ORDER_STATUS_LABELS,
 } from '../../lib/constants';
-import { isValidId } from '../../lib/firebase';
+import {
+  db,
+  handleFirestoreError,
+  isValidId,
+  OperationType,
+} from '../../lib/firebase';
 import type { OrderStatus, OrderTracking } from '../../types';
 
 const STATUS_FLOW: OrderStatus[] = [
@@ -39,17 +44,16 @@ export function OrderTrackingPage({ initialRef }: { initialRef?: string }) {
     setError(null);
     setResult(null);
     try {
-      const data = await apiFetch<OrderTracking>(
-        `/api/public/tracking/${encodeURIComponent(cleaned)}`,
-        { skipAuthClearOn401: true }
-      );
-      setResult(data);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
+      const snap = await getDoc(doc(db, 'order_tracking', cleaned)).catch((err) => {
+        handleFirestoreError(err, OperationType.GET, `order_tracking/${cleaned}`);
+      });
+      if (!snap.exists()) {
         setError(`Aucune demande trouvée pour la référence « ${cleaned} ».`);
-      } else {
-        setError('Impossible de vérifier cette référence pour le moment.');
+        return;
       }
+      setResult(snap.data() as OrderTracking);
+    } catch {
+      setError('Impossible de vérifier cette référence pour le moment.');
     } finally {
       setLoading(false);
     }

@@ -59,13 +59,15 @@ export async function apiFetch<T>(
   if (!response.ok) {
     const message =
       (payload && typeof payload.error === 'string' && payload.error) ||
-      (response.status === 401
-        ? 'Session expirée ou non authentifiée. Veuillez vous reconnecter.'
-        : response.status === 403
-          ? 'Accès refusé. Vous ne disposez pas des autorisations nécessaires.'
-          : response.status === 429
-            ? 'Trop de tentatives. Veuillez patienter avant de réessayer.'
-            : 'Une erreur serveur est survenue. Veuillez réessayer.');
+      (!isJson && path.startsWith('/api/')
+        ? 'Serveur d’authentification inaccessible sur cette adresse. Vérifiez que le site est ouvert depuis son hébergement officiel avec le serveur actif.'
+        : response.status === 401
+          ? 'Session expirée ou non authentifiée. Veuillez vous reconnecter.'
+          : response.status === 403
+            ? 'Accès refusé. Vous ne disposez pas des autorisations nécessaires.'
+            : response.status === 429
+              ? 'Trop de tentatives. Veuillez patienter avant de réessayer.'
+              : 'Une erreur serveur est survenue. Veuillez réessayer.');
 
     if (response.status === 401 && !skipAuthClearOn401 && authToken && unauthorizedHandler) {
       authToken = null;
@@ -76,6 +78,13 @@ export async function apiFetch<T>(
       message,
       response.status,
       payload && typeof payload.code === 'string' ? payload.code : undefined
+    );
+  }
+
+  if (path.startsWith('/api/') && !isJson) {
+    throw new ApiError(
+      'Serveur d’authentification inaccessible sur cette adresse. Vérifiez que le site est ouvert depuis son hébergement officiel avec le serveur actif.',
+      503
     );
   }
 

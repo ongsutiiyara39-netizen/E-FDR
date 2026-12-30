@@ -1,37 +1,187 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Lock down all Firestore collections by default.
-    // Google Sign-In and the legacy email allowlist have been removed;
-    // all private admin and accounting operations are authenticated server-side
-    // via phone number + password on Express (/api/*).
-    // Existing Firestore documents remain safely preserved and unreadable publicly.
+    // Global default-deny safety net.
+    // Private admin records, customer PII, and accounting collections remain
+    // strictly locked until Firebase Authentication is configured together.
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Preserve read-only access to non-sensitive public catalog collections if queried directly.
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isValidPublicOrder(data, orderId) {
+      return data.keys().hasAll([
+          'refCode', 'clientName', 'clientPhone', 'category',
+          'description', 'quantity', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'refCode', 'clientName', 'clientPhone', 'clientEmail',
+          'category', 'serviceTitle', 'description', 'quantity',
+          'formatSpecs', 'desiredDeadline',
+          'attachmentName', 'attachmentType', 'attachmentSize', 'attachmentDataUrl',
+          'status', 'publicNote', 'createdAt', 'updatedAt'
+        ])
+        && data.refCode == orderId
+        && isNonEmptyString(data.refCode, 40)
+        && isNonEmptyString(data.clientName, 120)
+        && isNonEmptyString(data.clientPhone, 40)
+        && isOptionalString(data, 'clientEmail', 120)
+        && isNonEmptyString(data.category, 80)
+        && isOptionalString(data, 'serviceTitle', 140)
+        && isNonEmptyString(data.description, 2000)
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000000
+        && isOptionalString(data, 'formatSpecs', 250)
+        && isOptionalString(data, 'desiredDeadline', 60)
+        && isOptionalString(data, 'attachmentName', 180)
+        && isOptionalString(data, 'attachmentType', 100)
+        && isOptionalNumber(data, 'attachmentSize')
+        && (!('attachmentSize' in data) || data.attachmentSize <= 300000)
+        && isOptionalString(data, 'attachmentDataUrl', 350000)
+        && data.status == 'recue'
+        && isOptionalString(data, 'publicNote', 500)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrderTracking(data, refCode) {
+      return data.keys().hasAll(['refCode', 'category', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['refCode', 'category', 'status', 'publicNote', 'createdAt', 'updatedAt'])
+        && data.refCode == refCode
+        && isNonEmptyString(data.refCode, 40)
+        && isNonEmptyString(data.category, 80)
+        && data.status == 'recue'
+        && isOptionalString(data, 'publicNote', 500)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicContact(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'subject', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['fullName', 'phone', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && isNonEmptyString(data.fullName, 120)
+        && isNonEmptyString(data.phone, 40)
+        && isOptionalString(data, 'email', 120)
+        && isNonEmptyString(data.subject, 160)
+        && isNonEmptyString(data.message, 2000)
+        && data.status == 'nouveau'
+        && data.createdAt == request.time;
+    }
+
+    function isValidPublicRegistration(data) {
+      return data.keys().hasAll(['formationId', 'formationTitle', 'fullName', 'phone', 'status', 'createdAt'])
+        && data.keys().hasOnly(['formationId', 'formationTitle', 'fullName', 'phone', 'email', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.formationId)
+        && isNonEmptyString(data.formationTitle, 160)
+        && isNonEmptyString(data.fullName, 120)
+        && isNonEmptyString(data.phone, 40)
+        && isOptionalString(data, 'email', 120)
+        && isOptionalString(data, 'message', 800)
+        && data.status == 'recue'
+        && data.createdAt == request.time
+        && (!('updatedAt' in data) || data.updatedAt == request.time);
+    }
+
+    function isValidPublicTestimonial(data) {
+      return data.keys().hasAll(['authorName', 'rating', 'comment', 'consentToPublish', 'approved', 'createdAt'])
+        && data.keys().hasOnly(['authorName', 'authorRole', 'serviceUsed', 'rating', 'comment', 'consentToPublish', 'approved', 'createdAt'])
+        && isNonEmptyString(data.authorName, 100)
+        && isOptionalString(data, 'authorRole', 100)
+        && isOptionalString(data, 'serviceUsed', 100)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isNonEmptyString(data.comment, 800)
+        && data.consentToPublish == true
+        && data.approved == false
+        && data.createdAt == request.time;
+    }
+
+    // ---- Public read-only showcase catalog ----
     match /site_settings/{settingId} {
       allow get, list: if true;
+      allow create, update, delete: if false;
     }
     match /services/{serviceId} {
       allow get, list: if true;
+      allow create, update, delete: if false;
     }
     match /formations/{formationId} {
       allow get, list: if true;
+      allow create, update, delete: if false;
     }
     match /projects/{projectId} {
-      allow get, list: if true;
+      allow get, list: if resource.data.clientAuthorized == true;
+      allow create, update, delete: if false;
     }
     match /news/{newsId} {
-      allow get, list: if true;
+      allow get, list: if resource.data.active == true;
+      allow create, update, delete: if false;
     }
     match /faqs/{faqId} {
       allow get, list: if true;
+      allow create, update, delete: if false;
     }
+
+    // ---- Public submission forms (strictly validated create-only, zero public reads of PII) ----
     match /testimonials/{testimonialId} {
-      allow get: if resource.data.approved == true;
-      allow list: if resource.data.approved == true;
+      allow get, list: if resource.data.approved == true;
+      allow create: if isValidId(testimonialId) && isValidPublicTestimonial(incoming());
+      allow update, delete: if false;
     }
+    match /orders/{orderId} {
+      allow read, update, delete: if false;
+      allow create: if isValidId(orderId)
+        && isValidPublicOrder(incoming(), orderId)
+        && existsAfter(/databases/$(database)/documents/order_tracking/$(orderId));
+    }
+    match /order_tracking/{refCode} {
+      allow get: if isValidId(refCode);
+      allow list: if false;
+      allow create: if isValidId(refCode)
+        && isValidOrderTracking(incoming(), refCode)
+        && existsAfter(/databases/$(database)/documents/orders/$(refCode));
+      allow update, delete: if false;
+    }
+    match /contact_messages/{msgId} {
+      allow read, update, delete: if false;
+      allow create: if isValidId(msgId) && isValidPublicContact(incoming());
+    }
+    match /training_registrations/{regId} {
+      allow read, update, delete: if false;
+      allow create: if isValidId(regId) && isValidPublicRegistration(incoming());
+    }
+
+    // ---- Strictly locked internal & accounting collections ----
+    match /accounting_settings/{settingId} { allow read, write: if false; }
+    match /clients/{clientId} { allow read, write: if false; }
+    match /quotes/{quoteId} { allow read, write: if false; }
+    match /invoices/{invoiceId} {
+      allow read, write: if false;
+      match /history/{historyId} { allow read, write: if false; }
+    }
+    match /invoice_payments/{paymentId} { allow read, write: if false; }
+    match /cash_entries/{entryId} { allow read, write: if false; }
+    match /cash_exits/{exitId} { allow read, write: if false; }
+    match /cash_closings/{closingId} { allow read, write: if false; }
+    match /audit_logs/{logId} { allow read, write: if false; }
+    match /staff_roles/{emailKey} { allow read, write: if false; }
+    match /counters/{counterId} { allow read, write: if false; }
   }
 }

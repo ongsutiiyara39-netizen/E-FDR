@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
 import { Phone, Mail, MessageCircle, MapPin, Clock, CheckCircle2 } from 'lucide-react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
-import { apiPost } from '../../lib/apiClient';
 import { getWhatsAppUrl, OFFICIAL_CENTER } from '../../lib/constants';
+import {
+  db,
+  generateDocId,
+  handleFirestoreError,
+  OperationType,
+} from '../../lib/firebase';
 
 export function ContactPage() {
   const { siteSettings } = usePublicData();
@@ -24,18 +30,22 @@ export function ContactPage() {
     }
 
     setSubmitting(true);
+    const msgId = generateDocId('msg');
     try {
-      await apiPost(
-        '/api/public/contact',
-        {
-          fullName: fullName.trim().slice(0, 120),
-          phone: phone.trim().slice(0, 40),
-          ...(email.trim() ? { email: email.trim().slice(0, 120) } : {}),
-          subject: subject.trim().slice(0, 160),
-          message: message.trim().slice(0, 2000),
-        },
-        { skipAuthClearOn401: true }
-      );
+      const payload: Record<string, unknown> = {
+        fullName: fullName.trim().slice(0, 120),
+        phone: phone.trim().slice(0, 40),
+        subject: subject.trim().slice(0, 160),
+        message: message.trim().slice(0, 2000),
+        status: 'nouveau',
+        createdAt: serverTimestamp(),
+      };
+      if (email.trim()) payload.email = email.trim().slice(0, 120);
+
+      await setDoc(doc(db, 'contact_messages', msgId), payload).catch((err) => {
+        handleFirestoreError(err, OperationType.CREATE, `contact_messages/${msgId}`);
+      });
+
       setSent(true);
       setFullName('');
       setPhone('');
@@ -43,13 +53,8 @@ export function ContactPage() {
       setSubject('');
       setMessage('');
       showToast('Votre message a bien été envoyé.');
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Impossible d’envoyer le message pour le moment.',
-        'error'
-      );
+    } catch {
+      showToast('Impossible d’envoyer le message pour le moment.', 'error');
     } finally {
       setSubmitting(false);
     }

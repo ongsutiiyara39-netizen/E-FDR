@@ -22,6 +22,7 @@ const MOBILE_EXTRA_NAV: { route: PageRoute; label: string }[] = [
   { route: 'news', label: 'Actualités' },
   { route: 'faq', label: 'FAQ & Avis' },
   { route: 'tracking', label: 'Suivi de demande' },
+  { route: 'admin', label: 'Administration' },
 ];
 
 export function Header({ currentRoute, onNavigate }: HeaderProps) {

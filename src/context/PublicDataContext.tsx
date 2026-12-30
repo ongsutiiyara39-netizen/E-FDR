@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, apiPost } from '../lib/apiClient';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  where,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   DEFAULT_SITE_SETTINGS,
   INITIAL_FAQS,
@@ -18,17 +27,6 @@ import type {
   TestimonialItem,
 } from '../types';
 
-interface PublicCatalogResponse {
-  siteSettings?: SiteSettings | null;
-  services?: ServiceItem[];
-  formations?: FormationItem[];
-  projects?: ProjectItem[];
-  news?: NewsItem[];
-  faqs?: FaqItem[];
-  testimonials?: TestimonialItem[];
-  isFromDatabase?: boolean;
-}
-
 interface PublicDataContextValue {
   siteSettings: SiteSettings;
   services: ServiceItem[];
@@ -39,6 +37,7 @@ interface PublicDataContextValue {
   testimonials: TestimonialItem[];
   loading: boolean;
   isFromDatabase: boolean;
+  firebaseConnected: boolean;
   refreshPublicData: () => Promise<void>;
   seedInitialCatalog: () => Promise<void>;
 }
@@ -76,42 +75,106 @@ export function PublicDataProvider({ children }: { children: React.ReactNode }) 
   const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [isFromDatabase, setIsFromDatabase] = useState(false);
+  const [firebaseConnected, setFirebaseConnected] = useState(false);
 
   const refreshPublicData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<PublicCatalogResponse>('/api/public/catalog', {
-        skipAuthClearOn401: true,
-      });
+      const [
+        settingsSnap,
+        servicesSnap,
+        formationsSnap,
+        projectsSnap,
+        newsSnap,
+        faqsSnap,
+        testimonialsSnap,
+      ] = await Promise.all([
+        getDoc(doc(db, 'site_settings', 'main')).catch((err) => {
+          handleFirestoreError(err, OperationType.GET, 'site_settings/main');
+        }),
+        getDocs(query(collection(db, 'services'), limit(100))).catch((err) => {
+          handleFirestoreError(err, OperationType.LIST, 'services');
+        }),
+        getDocs(query(collection(db, 'formations'), limit(50))).catch((err) => {
+          handleFirestoreError(err, OperationType.LIST, 'formations');
+        }),
+        getDocs(
+          query(collection(db, 'projects'), where('clientAuthorized', '==', true), limit(50))
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.LIST, 'projects');
+        }),
+        getDocs(query(collection(db, 'news'), where('active', '==', true), limit(50))).catch(
+          (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'news');
+          }
+        ),
+        getDocs(query(collection(db, 'faqs'), limit(100))).catch((err) => {
+          handleFirestoreError(err, OperationType.LIST, 'faqs');
+        }),
+        getDocs(
+          query(collection(db, 'testimonials'), where('approved', '==', true), limit(50))
+        ).catch((err) => {
+          handleFirestoreError(err, OperationType.LIST, 'testimonials');
+        }),
+      ]);
 
-      if (data.siteSettings) {
-        setSiteSettings(data.siteSettings);
+      setFirebaseConnected(true);
+
+      if (settingsSnap.exists()) {
+        setSiteSettings({ ...DEFAULT_SITE_SETTINGS, ...(settingsSnap.data() as SiteSettings) });
       }
-      if (Array.isArray(data.services) && data.services.length > 0) {
-        setServices(data.services);
+
+      if (!servicesSnap.empty) {
+        const list = servicesSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ServiceItem, 'id'>) }))
+          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        setServices(list);
+        setIsFromDatabase(true);
+      } else {
+        setIsFromDatabase(false);
       }
-      if (Array.isArray(data.formations) && data.formations.length > 0) {
-        setFormations(data.formations);
-      }
-      if (Array.isArray(data.projects) && data.projects.length > 0) {
-        setProjects(data.projects);
-      }
-      if (Array.isArray(data.news) && data.news.length > 0) {
-        const sorted = [...data.news].sort((a, b) =>
-          (b.publishedDate || '').localeCompare(a.publishedDate || '')
+
+      if (!formationsSnap.empty) {
+        setFormations(
+          formationsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<FormationItem, 'id'>),
+          }))
         );
+      }
+
+      if (!projectsSnap.empty) {
+        setProjects(
+          projectsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ProjectItem, 'id'>),
+          }))
+        );
+      }
+
+      if (!newsSnap.empty) {
+        const sorted = newsSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<NewsItem, 'id'>) }))
+          .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
         setNews(sorted);
       }
-      if (Array.isArray(data.faqs) && data.faqs.length > 0) {
-        const sorted = [...data.faqs].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
+      if (!faqsSnap.empty) {
+        const sorted = faqsSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
+          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
         setFaqs(sorted);
       }
-      if (Array.isArray(data.testimonials)) {
-        setTestimonials(data.testimonials);
-      }
-      setIsFromDatabase(Boolean(data.isFromDatabase));
+
+      setTestimonials(
+        testimonialsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TestimonialItem, 'id'>),
+        }))
+      );
     } catch (error) {
-      console.warn('Chargement du catalogue public replié sur les valeurs par défaut:', error);
+      setFirebaseConnected(false);
+      console.warn('Lecture Firebase impossible, affichage des données par défaut:', error);
     } finally {
       setLoading(false);
     }
@@ -122,9 +185,10 @@ export function PublicDataProvider({ children }: { children: React.ReactNode }) 
   }, [refreshPublicData]);
 
   const seedInitialCatalog = useCallback(async () => {
-    await apiPost('/api/admin/seed-catalog');
-    await refreshPublicData();
-  }, [refreshPublicData]);
+    throw new Error(
+      'L’écriture dans le catalogue Firebase sera activée dès que nous mettrons en place la connexion sécurisée ensemble.'
+    );
+  }, []);
 
   return (
     <PublicDataContext.Provider
@@ -138,6 +202,7 @@ export function PublicDataProvider({ children }: { children: React.ReactNode }) 
         testimonials,
         loading,
         isFromDatabase,
+        firebaseConnected,
         refreshPublicData,
         seedInitialCatalog,
       }}

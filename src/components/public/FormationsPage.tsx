@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
 import { Calendar, Clock, GraduationCap, X, CheckCircle2 } from 'lucide-react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
-import { apiPost } from '../../lib/apiClient';
+import {
+  db,
+  generateDocId,
+  handleFirestoreError,
+  OperationType,
+} from '../../lib/firebase';
 import type { FormationItem } from '../../types';
 
 export function FormationsPage() {
@@ -34,28 +40,28 @@ export function FormationsPage() {
     }
 
     setSubmitting(true);
+    const regId = generateDocId('reg');
     try {
-      await apiPost(
-        '/api/public/registrations',
-        {
-          formationId: selected.id,
-          formationTitle: selected.title.slice(0, 160),
-          fullName: fullName.trim().slice(0, 120),
-          phone: phone.trim().slice(0, 40),
-          ...(email.trim() ? { email: email.trim().slice(0, 120) } : {}),
-          ...(message.trim() ? { message: message.trim().slice(0, 800) } : {}),
-        },
-        { skipAuthClearOn401: true }
-      );
+      const payload: Record<string, unknown> = {
+        formationId: selected.id.slice(0, 128),
+        formationTitle: selected.title.slice(0, 160),
+        fullName: fullName.trim().slice(0, 120),
+        phone: phone.trim().slice(0, 40),
+        status: 'recue',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (email.trim()) payload.email = email.trim().slice(0, 120);
+      if (message.trim()) payload.message = message.trim().slice(0, 800);
+
+      await setDoc(doc(db, 'training_registrations', regId), payload).catch((err) => {
+        handleFirestoreError(err, OperationType.CREATE, `training_registrations/${regId}`);
+      });
+
       setSuccess(true);
       showToast('Pré-inscription transmise avec succès.');
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Impossible d’enregistrer votre pré-inscription pour le moment.',
-        'error'
-      );
+    } catch {
+      showToast('Impossible d’enregistrer votre pré-inscription pour le moment.', 'error');
     } finally {
       setSubmitting(false);
     }

@@ -98,13 +98,18 @@ const loginAttempts = new Map<string, RateLimitEntry>();
 const resetAttempts = new Map<string, RateLimitEntry>();
 
 function normalizePhone(input: string): string {
-  const digits = String(input || '').replace(/\D+/g, '');
-  // Normalize optional Benin +229 / 00229 prefix so local and intl formats match cleanly
-  if (digits.startsWith('00229') && digits.length >= 13) {
-    return digits.slice(5);
+  // Remove spaces, dashes, dots, parentheses, '+', and invisible unicode characters
+  let digits = String(input || '').replace(/\D+/g, '');
+  // Strip optional Benin international prefixes (00229 / 229) for 8-digit or 10-digit numbers
+  if (digits.startsWith('00229') && (digits.length === 13 || digits.length === 15)) {
+    digits = digits.slice(5);
+  } else if (digits.startsWith('229') && (digits.length === 11 || digits.length === 13)) {
+    digits = digits.slice(3);
   }
-  if (digits.startsWith('229') && digits.length >= 11) {
-    return digits.slice(3);
+  // Normalize Benin 10-digit format (leading '01' introduced in Nov 2024) to the 8-digit core
+  // so '0167818672', '67818672', '+229 01 67 81 86 72', and '+229 67 81 86 72' all match.
+  if (digits.startsWith('01') && digits.length === 10) {
+    digits = digits.slice(2);
   }
   return digits;
 }
@@ -248,8 +253,8 @@ const envRecoveryCode = (process.env.EFDR_RECOVERY_CODE || '').trim();
 const envRecoveryHash = envRecoveryCode ? hashSecret(envRecoveryCode) : null;
 
 function allActiveUsers(): StoredUser[] {
-  const envPhones = new Set(envAccounts.map((u) => u.phoneNormalized));
-  const stored = db.users.filter((u) => !envPhones.has(u.phoneNormalized));
+  const envPhones = new Set(envAccounts.map((u) => normalizePhone(u.phoneNormalized || u.phoneDisplay)));
+  const stored = db.users.filter((u) => !envPhones.has(normalizePhone(u.phoneNormalized || u.phoneDisplay)));
   return [...envAccounts, ...stored];
 }
 
@@ -291,9 +296,7 @@ function generateOrderRef(): string {
 }
 
 function getClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
-  return req.socket.remoteAddress || 'unknown';
+  return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
 function checkRateLimit(map: Map<string, RateLimitEntry>, key: string, windowMs: number): number {
@@ -555,7 +558,9 @@ app.post('/api/auth/login', (req, res) => {
     return;
   }
 
-  const user = allActiveUsers().find((u) => u.phoneNormalized === phoneNorm && u.active);
+  const user = allActiveUsers().find(
+    (u) => u.active && normalizePhone(u.phoneNormalized || u.phoneDisplay) === phoneNorm
+  );
   if (!user || !verifySecret(parsed.data.password, user.passwordSalt, user.passwordHash)) {
     recordFailedAttempt(loginAttempts, rateKey, LOGIN_MAX_FAILS, LOGIN_WINDOW_MS);
     appendAudit(
@@ -679,7 +684,7 @@ app.post('/api/auth/reset-password', (req, res) => {
   }
 
   const norm = normalizePhone(parsed.data.phone);
-  const user = db.users.find((u) => u.phoneNormalized === norm);
+  const user = db.users.find((u) => normalizePhone(u.phoneNormalized || u.phoneDisplay) === norm);
   if (!user) {
     recordFailedAttempt(resetAttempts, ip, RESET_MAX_FAILS, RESET_WINDOW_MS);
     res.status(404).json({ error: 'Aucun compte modifiable trouvé pour ce numéro.' });
@@ -1227,7 +1232,7 @@ app.post('/api/admin/users', requireAuth, requireAccounting, (req: AuthedRequest
     return;
   }
   const norm = normalizePhone(parsed.data.phone);
-  if (allActiveUsers().some((u) => u.phoneNormalized === norm)) {
+  if (allActiveUsers().some((u) => normalizePhone(u.phoneNormalized || u.phoneDisplay) === norm)) {
     res.status(409).json({ error: 'Ce numéro de téléphone est déjà associé à un compte.' });
     return;
   }

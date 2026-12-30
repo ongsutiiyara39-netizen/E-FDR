@@ -9,14 +9,20 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
+import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { useToast } from '../../context/ToastContext';
-import { apiPost } from '../../lib/apiClient';
 import {
   ALLOWED_ATTACHMENT_TYPES,
   getWhatsAppUrl,
   MAX_ATTACHMENT_BYTES,
   SERVICE_CATEGORIES,
 } from '../../lib/constants';
+import {
+  db,
+  generateOrderRef,
+  handleFirestoreError,
+  OperationType,
+} from '../../lib/firebase';
 import type { PageRoute } from '../../types';
 
 interface OrderRequestPageProps {
@@ -96,41 +102,53 @@ export function OrderRequestPage({
       return;
     }
     const safeQty = Math.max(1, Math.min(1000000, Math.floor(Number(quantity) || 1)));
+    const refCode = generateOrderRef();
+    const publicNote = 'Demande enregistrée. En attente d’examen par notre équipe.';
 
     setSubmitting(true);
     try {
-      const res = await apiPost<{ refCode: string }>(
-        '/api/public/orders',
-        {
-          clientName: clientName.trim().slice(0, 120),
-          clientPhone: clientPhone.trim().slice(0, 40),
-          ...(clientEmail.trim() ? { clientEmail: clientEmail.trim().slice(0, 120) } : {}),
-          category: category.slice(0, 80),
-          ...(serviceTitle.trim() ? { serviceTitle: serviceTitle.trim().slice(0, 140) } : {}),
-          description: description.trim().slice(0, 2000),
-          quantity: safeQty,
-          ...(formatSpecs.trim() ? { formatSpecs: formatSpecs.trim().slice(0, 250) } : {}),
-          ...(desiredDeadline ? { desiredDeadline: desiredDeadline.slice(0, 60) } : {}),
-          ...(attachment
-            ? {
-                attachmentName: attachment.name,
-                attachmentType: attachment.type,
-                attachmentSize: attachment.size,
-                attachmentDataUrl: attachment.dataUrl,
-              }
-            : {}),
-        },
-        { skipAuthClearOn401: true }
-      );
-      setCreatedRef(res.refCode);
-      showToast(`Demande enregistrée sous la référence ${res.refCode}.`);
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Impossible d’enregistrer la demande pour le moment.',
-        'error'
-      );
+      const batch = writeBatch(db);
+      const orderPayload: Record<string, unknown> = {
+        refCode,
+        clientName: clientName.trim().slice(0, 120),
+        clientPhone: clientPhone.trim().slice(0, 40),
+        category: category.slice(0, 80),
+        description: description.trim().slice(0, 2000),
+        quantity: safeQty,
+        status: 'recue',
+        publicNote,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (clientEmail.trim()) orderPayload.clientEmail = clientEmail.trim().slice(0, 120);
+      if (serviceTitle.trim()) orderPayload.serviceTitle = serviceTitle.trim().slice(0, 140);
+      if (formatSpecs.trim()) orderPayload.formatSpecs = formatSpecs.trim().slice(0, 250);
+      if (desiredDeadline) orderPayload.desiredDeadline = desiredDeadline.slice(0, 60);
+      if (attachment) {
+        orderPayload.attachmentName = attachment.name;
+        orderPayload.attachmentType = attachment.type;
+        orderPayload.attachmentSize = attachment.size;
+        orderPayload.attachmentDataUrl = attachment.dataUrl;
+      }
+
+      batch.set(doc(db, 'orders', refCode), orderPayload);
+      batch.set(doc(db, 'order_tracking', refCode), {
+        refCode,
+        category: category.slice(0, 80),
+        status: 'recue',
+        publicNote,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit().catch((err) => {
+        handleFirestoreError(err, OperationType.WRITE, `orders/${refCode}`);
+      });
+
+      setCreatedRef(refCode);
+      showToast(`Demande enregistrée sous la référence ${refCode}.`);
+    } catch {
+      showToast('Impossible d’enregistrer la demande pour le moment.', 'error');
     } finally {
       setSubmitting(false);
     }

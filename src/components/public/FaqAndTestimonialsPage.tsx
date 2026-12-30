@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
 import { ChevronDown, Star, CheckCircle2 } from 'lucide-react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
-import { apiPost } from '../../lib/apiClient';
+import {
+  db,
+  generateDocId,
+  handleFirestoreError,
+  OperationType,
+} from '../../lib/firebase';
 
 export function FaqAndTestimonialsPage() {
   const { faqs, testimonials } = usePublicData();
@@ -25,19 +31,23 @@ export function FaqAndTestimonialsPage() {
       return;
     }
     setSubmitting(true);
+    const tstId = generateDocId('tst');
     try {
-      await apiPost(
-        '/api/public/testimonials',
-        {
-          authorName: authorName.trim().slice(0, 100),
-          ...(authorRole.trim() ? { authorRole: authorRole.trim().slice(0, 100) } : {}),
-          ...(serviceUsed.trim() ? { serviceUsed: serviceUsed.trim().slice(0, 100) } : {}),
-          rating,
-          comment: comment.trim().slice(0, 800),
-          consentToPublish: true,
-        },
-        { skipAuthClearOn401: true }
-      );
+      const payload: Record<string, unknown> = {
+        authorName: authorName.trim().slice(0, 100),
+        rating: Math.max(1, Math.min(5, Math.round(Number(rating) || 5))),
+        comment: comment.trim().slice(0, 800),
+        consentToPublish: true,
+        approved: false,
+        createdAt: serverTimestamp(),
+      };
+      if (authorRole.trim()) payload.authorRole = authorRole.trim().slice(0, 100);
+      if (serviceUsed.trim()) payload.serviceUsed = serviceUsed.trim().slice(0, 100);
+
+      await setDoc(doc(db, 'testimonials', tstId), payload).catch((err) => {
+        handleFirestoreError(err, OperationType.CREATE, `testimonials/${tstId}`);
+      });
+
       setSent(true);
       setAuthorName('');
       setAuthorRole('');
@@ -45,13 +55,8 @@ export function FaqAndTestimonialsPage() {
       setComment('');
       setConsent(false);
       showToast('Merci ! Votre avis sera publié après validation.');
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Impossible d’envoyer votre avis pour le moment.',
-        'error'
-      );
+    } catch {
+      showToast('Impossible d’envoyer votre avis pour le moment.', 'error');
     } finally {
       setSubmitting(false);
     }

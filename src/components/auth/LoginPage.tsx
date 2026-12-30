@@ -24,6 +24,7 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
   const {
     needsSetup,
     hasRecoveryCode,
+    serverUnavailable,
     authError,
     login,
     setupInitialAccounts,
@@ -219,6 +220,20 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
           </div>
 
           <div className="p-6 sm:p-7 space-y-5">
+            {serverUnavailable && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed"
+              >
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+                <span>
+                  Le serveur de connexion n’est pas joignable sur cette adresse. Si vous avez ouvert
+                  une copie statique (ex. GitHub Pages), utilisez le lien officiel hébergé avec le
+                  serveur actif.
+                </span>
+              </div>
+            )}
+
             {displayedError && (
               <div
                 role="alert"
@@ -375,11 +390,16 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       id="reset-phone"
+                      name="phone"
                       type="tel"
+                      inputMode="tel"
                       value={resetPhone}
                       onChange={(e) => setResetPhone(e.target.value)}
                       placeholder="Ex. 01 96 65 99 14"
                       autoComplete="tel"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       required
                       className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-efdr-blue-600 focus:border-efdr-blue-600 outline-none"
                     />
@@ -395,10 +415,14 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
                   </label>
                   <input
                     id="recovery-code"
+                    name="recoveryCode"
                     type="password"
                     value={recoveryCode}
                     onChange={(e) => setRecoveryCode(e.target.value)}
                     placeholder="Code confidentiel propriétaire"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     required
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-efdr-blue-600 focus:border-efdr-blue-600 outline-none"
                   />
@@ -415,11 +439,15 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       id="new-password"
+                      name="newPassword"
                       type={showNewPassword ? 'text' : 'password'}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Minimum 8 caractères"
                       autoComplete="new-password"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       required
                       className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-efdr-blue-600 focus:border-efdr-blue-600 outline-none"
                     />
@@ -495,15 +523,23 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       id="login-phone"
+                      name="phone"
                       type="tel"
+                      inputMode="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="Ex. 01 96 65 99 14"
                       autoComplete="tel"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       required
                       className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-efdr-blue-600 focus:border-efdr-blue-600 outline-none transition-shadow"
                     />
                   </div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Formats acceptés : 8 chiffres, avec 01, ou avec +229.
+                  </p>
                 </div>
 
                 <div>
@@ -517,11 +553,15 @@ export function LoginPage({ onNavigate, intendedRoute, onSuccess }: LoginPagePro
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       id="login-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Votre mot de passe personnel"
                       autoComplete="current-password"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       required
                       className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-efdr-blue-600 focus:border-efdr-blue-600 outline-none transition-shadow"
                     />
