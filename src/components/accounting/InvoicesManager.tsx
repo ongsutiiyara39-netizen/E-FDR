@@ -21,6 +21,7 @@ import {
   formatTimestampFR,
   INVOICE_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  REVENUE_CATEGORY_LABELS,
   SETTLED_PAYMENT_METHODS,
   todayISO,
 } from '../../lib/constants';
@@ -34,6 +35,7 @@ import type {
   LineItem,
   OrderRequest,
   PaymentMethod,
+  RevenueCategory,
   SettledPaymentMethod,
   SiteSettings,
 } from '../../types';
@@ -76,6 +78,7 @@ export function InvoicesManager({
 
   // Form fields
   const [sourceType, setSourceType] = useState<'manuelle' | 'commande'>('manuelle');
+  const [revenueCategory, setRevenueCategory] = useState<RevenueCategory>('prestation');
   const [orderId, setOrderId] = useState('');
   const [orderRef, setOrderRef] = useState('');
   const [issueDate, setIssueDate] = useState(todayISO());
@@ -108,6 +111,7 @@ export function InvoicesManager({
   const resetForm = () => {
     setEditingId(null);
     setSourceType('manuelle');
+    setRevenueCategory('prestation');
     setOrderId('');
     setOrderRef('');
     setIssueDate(todayISO());
@@ -126,20 +130,43 @@ export function InvoicesManager({
     if (preselectedOrder) {
       resetForm();
       setSourceType('commande');
+      setRevenueCategory(
+        preselectedOrder.orderType === 'boutique' || preselectedOrder.orderType === 'devis_boutique' || (preselectedOrder.items && preselectedOrder.items.length > 0)
+          ? 'materiel'
+          : preselectedOrder.category.toLowerCase().includes('formation')
+          ? 'formation'
+          : 'prestation'
+      );
       setOrderId(preselectedOrder.id);
       setOrderRef(preselectedOrder.refCode);
       setClientName(preselectedOrder.clientName);
       setClientPhone(preselectedOrder.clientPhone);
       setClientEmail(preselectedOrder.clientEmail || '');
-      setLines([
-        {
-          designation: preselectedOrder.serviceTitle || preselectedOrder.category,
-          quantity: preselectedOrder.quantity || 1,
-          unitPrice: 0,
-          discount: 0,
-          total: 0,
-        },
-      ]);
+      if (preselectedOrder.items && preselectedOrder.items.length > 0) {
+        setLines(
+          preselectedOrder.items.map((it) => {
+            const unit = typeof it.priceFcfa === 'number' ? it.priceFcfa : 0;
+            const qty = Math.max(1, it.quantity || 1);
+            return {
+              designation: `${it.name}${it.brand ? ` (${it.brand})` : ''}`,
+              quantity: qty,
+              unitPrice: unit,
+              discount: 0,
+              total: unit * qty,
+            };
+          })
+        );
+      } else {
+        setLines([
+          {
+            designation: preselectedOrder.serviceTitle || preselectedOrder.category,
+            quantity: preselectedOrder.quantity || 1,
+            unitPrice: 0,
+            discount: 0,
+            total: 0,
+          },
+        ]);
+      }
       setObservations(`Référence commande : ${preselectedOrder.refCode} — ${preselectedOrder.description.slice(0, 180)}`);
       setShowEditor(true);
       onClearPreselectedOrder();
@@ -176,6 +203,7 @@ export function InvoicesManager({
   const handleEditDraft = (inv: InvoiceItem) => {
     setEditingId(inv.id);
     setSourceType(inv.sourceType);
+    setRevenueCategory(inv.revenueCategory || 'prestation');
     setOrderId(inv.orderId || '');
     setOrderRef(inv.orderRef || '');
     setIssueDate(inv.issueDate);
@@ -206,6 +234,7 @@ export function InvoicesManager({
     try {
       const payload = {
         sourceType,
+        revenueCategory,
         ...(orderId ? { orderId } : {}),
         ...(orderRef ? { orderRef } : {}),
         issueDate,
@@ -446,7 +475,10 @@ export function InvoicesManager({
                       )}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-                      {inv.sourceType === 'commande' ? `Cmd ${inv.orderRef || ''}` : 'Manuelle'}
+                      <p>{inv.sourceType === 'commande' ? `Cmd ${inv.orderRef || ''}` : 'Manuelle'}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {REVENUE_CATEGORY_LABELS[inv.revenueCategory || 'prestation']}
+                      </p>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs font-semibold text-right tabular-nums whitespace-nowrap">
                       {formatFCFA(inv.total)}
@@ -597,15 +629,40 @@ export function InvoicesManager({
                         setClientName(ord.clientName);
                         setClientPhone(ord.clientPhone);
                         setClientEmail(ord.clientEmail || '');
-                        setLines([
-                          {
-                            designation: ord.serviceTitle || ord.category,
-                            quantity: ord.quantity,
-                            unitPrice: 0,
-                            discount: 0,
-                            total: 0,
-                          },
-                        ]);
+                        setRevenueCategory(
+                          ord.orderType === 'boutique' ||
+                            ord.orderType === 'devis_boutique' ||
+                            (ord.items && ord.items.length > 0)
+                            ? 'materiel'
+                            : ord.category.toLowerCase().includes('formation')
+                            ? 'formation'
+                            : 'prestation'
+                        );
+                        if (ord.items && ord.items.length > 0) {
+                          setLines(
+                            ord.items.map((it) => {
+                              const unit = typeof it.priceFcfa === 'number' ? it.priceFcfa : 0;
+                              const qty = Math.max(1, it.quantity || 1);
+                              return {
+                                designation: `${it.name}${it.brand ? ` (${it.brand})` : ''}`,
+                                quantity: qty,
+                                unitPrice: unit,
+                                discount: 0,
+                                total: unit * qty,
+                              };
+                            })
+                          );
+                        } else {
+                          setLines([
+                            {
+                              designation: ord.serviceTitle || ord.category,
+                              quantity: ord.quantity,
+                              unitPrice: 0,
+                              discount: 0,
+                              total: 0,
+                            },
+                          ]);
+                        }
                       }
                     }}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
@@ -619,6 +676,20 @@ export function InvoicesManager({
                   </select>
                 </div>
               )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Catégorie de recette</label>
+                <select
+                  value={revenueCategory}
+                  onChange={(e) => setRevenueCategory(e.target.value as RevenueCategory)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                >
+                  {(Object.keys(REVENUE_CATEGORY_LABELS) as RevenueCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {REVENUE_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
                 <input

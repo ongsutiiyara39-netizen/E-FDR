@@ -17,6 +17,7 @@ import {
   formatFCFA,
   MAX_ATTACHMENT_BYTES,
   PAYMENT_METHOD_LABELS,
+  REVENUE_CATEGORY_LABELS,
   SETTLED_PAYMENT_METHODS,
   todayISO,
 } from '../../lib/constants';
@@ -27,6 +28,7 @@ import type {
   CashEntryItem,
   CashExitItem,
   ExpenseCategory,
+  RevenueCategory,
   SettledPaymentMethod,
   SiteSettings,
 } from '../../types';
@@ -67,6 +69,7 @@ export function CashRegisterManager({
   const [inDate, setInDate] = useState(todayISO());
   const [inMotif, setInMotif] = useState('');
   const [inOrigin, setInOrigin] = useState('');
+  const [inRevenueCat, setInRevenueCat] = useState<RevenueCategory>('prestation');
   const [inAmount, setInAmount] = useState<number>(0);
   const [inMethod, setInMethod] = useState<SettledPaymentMethod>('especes');
   const [inInvoiceRef, setInInvoiceRef] = useState('');
@@ -129,7 +132,7 @@ export function CashRegisterManager({
               date: e.date,
               party: e.origin,
               motif: e.motif,
-              category: e.invoiceRef || '—',
+              category: `${REVENUE_CATEGORY_LABELS[e.revenueCategory || 'prestation']}${e.invoiceRef ? ` · ${e.invoiceRef}` : ''}`,
               method: e.paymentMethod,
               amount: e.amount,
               isCorrection: e.isCorrection,
@@ -197,6 +200,7 @@ export function CashRegisterManager({
         date: inDate,
         motif: inMotif.trim().slice(0, 250),
         origin: inOrigin.trim().slice(0, 140),
+        revenueCategory: inRevenueCat,
         amount: amt,
         paymentMethod: inMethod,
         ...(inInvoiceRef.trim() ? { invoiceRef: inInvoiceRef.trim().slice(0, 60) } : {}),
@@ -208,6 +212,7 @@ export function CashRegisterManager({
       setEntryModalOpen(false);
       setInMotif('');
       setInOrigin('');
+      setInRevenueCat('prestation');
       setInAmount(0);
       setInInvoiceRef('');
       setInObs('');
@@ -645,6 +650,18 @@ export function CashRegisterManager({
                   ))}
                 </select>
               </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Catégorie de recette *</label>
+              <select
+                value={inRevenueCat}
+                onChange={(e) => setInRevenueCat(e.target.value as RevenueCategory)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {(Object.keys(REVENUE_CATEGORY_LABELS) as RevenueCategory[]).map((cat) => (
+                  <option key={cat} value={cat}>{REVENUE_CATEGORY_LABELS[cat]}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Motif *</label>

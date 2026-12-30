@@ -11,13 +11,16 @@ import { AboutPage } from './components/public/AboutPage';
 import { ContactPage } from './components/public/ContactPage';
 import { FaqAndTestimonialsPage } from './components/public/FaqAndTestimonialsPage';
 import { FormationsPage } from './components/public/FormationsPage';
+import { GuidesPage } from './components/public/GuidesPage';
 import { HomePage } from './components/public/HomePage';
 import { NewsPage } from './components/public/NewsPage';
 import { PricingPage } from './components/public/PricingPage';
 import { ProjectsPage } from './components/public/ProjectsPage';
 import { ServicesPage } from './components/public/ServicesPage';
+import { ShopPage } from './components/public/ShopPage';
 import { AuthProvider } from './context/AuthContext';
 import { PublicDataProvider } from './context/PublicDataContext';
+import { QuoteCartProvider } from './context/QuoteCartContext';
 import { ToastProvider } from './context/ToastContext';
 import type { PageRoute } from './types';
 
@@ -26,11 +29,13 @@ function readRouteFromHash(): PageRoute {
   const valid: PageRoute[] = [
     'home',
     'about',
+    'shop',
     'services',
     'formations',
     'projects',
     'news',
     'pricing',
+    'guides',
     'faq',
     'contact',
     'order',
@@ -78,11 +83,13 @@ function AppContent() {
       <main className="flex-1">
         {route === 'home' && <HomePage onNavigate={navigate} />}
         {route === 'about' && <AboutPage onNavigate={(r) => navigate(r)} />}
+        {route === 'shop' && <ShopPage onNavigate={navigate} />}
         {route === 'services' && <ServicesPage onNavigate={navigate} />}
         {route === 'formations' && <FormationsPage />}
         {route === 'projects' && <ProjectsPage onNavigate={(r) => navigate(r)} />}
         {route === 'news' && <NewsPage />}
         {route === 'pricing' && <PricingPage onNavigate={navigate} />}
+        {route === 'guides' && <GuidesPage onNavigate={(r) => navigate(r)} />}
         {route === 'faq' && <FaqAndTestimonialsPage />}
         {route === 'contact' && <ContactPage />}
         {route === 'order' && (
@@ -110,7 +117,9 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <PublicDataProvider>
-            <AppContent />
+            <QuoteCartProvider>
+              <AppContent />
+            </QuoteCartProvider>
           </PublicDataProvider>
         </AuthProvider>
       </ToastProvider>

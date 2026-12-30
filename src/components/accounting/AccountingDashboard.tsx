@@ -15,6 +15,7 @@ import {
   formatDateFR,
   formatFCFA,
   PAYMENT_METHOD_LABELS,
+  REVENUE_CATEGORY_LABELS,
   todayISO,
 } from '../../lib/constants';
 import { exportCashJournalToExcel, exportInvoicesToExcel } from '../../lib/excelExport';
@@ -25,6 +26,7 @@ import type {
   CashExitItem,
   ExpenseCategory,
   InvoiceItem,
+  RevenueCategory,
   SiteSettings,
 } from '../../types';
 import { InvoiceStatusBadge } from '../common/StatusBadge';
@@ -156,6 +158,36 @@ export function AccountingDashboard({
     });
     return Array.from(map.values());
   }, [entries, exits]);
+
+  const revenueCategoryData = useMemo(() => {
+    const cats: RevenueCategory[] = ['materiel', 'prestation', 'formation', 'autre'];
+    return cats.map((cat) => {
+      const amount = filteredEntries
+        .filter((e) => (e.revenueCategory || 'prestation') === cat)
+        .reduce((s, e) => s + e.amount, 0);
+      return {
+        key: cat,
+        category: REVENUE_CATEGORY_LABELS[cat],
+        montant: amount,
+      };
+    });
+  }, [filteredEntries]);
+
+  const stockPurchaseTotal = useMemo(
+    () =>
+      filteredExits
+        .filter((e) => e.category === 'stock_materiel')
+        .reduce((s, e) => s + e.amount, 0),
+    [filteredExits]
+  );
+
+  const otherExpensesTotal = useMemo(
+    () =>
+      filteredExits
+        .filter((e) => e.category !== 'stock_materiel')
+        .reduce((s, e) => s + e.amount, 0),
+    [filteredExits]
+  );
 
   const expenseCategoryData = useMemo(() => {
     const cats = Object.keys(EXPENSE_CATEGORY_LABELS) as ExpenseCategory[];
@@ -356,6 +388,43 @@ export function AccountingDashboard({
           <p className="font-mono text-base font-bold text-slate-800 tabular-nums mt-1">
             {formatFCFA(metrics.periodBankIn)}
           </p>
+        </div>
+      </div>
+
+      {/* Breakdown by activity (strictly collected payments only) & stock purchases */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="font-display text-sm font-bold text-efdr-navy">
+              Répartition des recettes encaissées par activité ({dateRange.label})
+            </h3>
+            <p className="text-xs text-slate-500">
+              Calculée uniquement sur les encaissements réels. Les factures impayées ne sont jamais comptées.
+            </p>
+          </div>
+          <span className="font-mono text-sm font-bold text-efdr-green-700 tabular-nums">
+            Total encaissé : {formatFCFA(metrics.periodInTotal)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {revenueCategoryData.map((row) => (
+            <div key={row.key} className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+              <p className="text-xs text-slate-600">{row.category}</p>
+              <p className="font-mono text-base font-bold text-efdr-navy tabular-nums mt-1">
+                {formatFCFA(row.montant)}
+              </p>
+            </div>
+          ))}
+          <div className="bg-rose-50 border border-rose-200 rounded-lg p-3.5">
+            <p className="text-xs text-rose-800">Achats / stock matériel</p>
+            <p className="font-mono text-base font-bold text-rose-700 tabular-nums mt-1">
+              {formatFCFA(stockPurchaseTotal)}
+            </p>
+            <p className="text-[11px] text-rose-700/80 mt-0.5 tabular-nums">
+              Autres charges : {formatFCFA(otherExpensesTotal)}
+            </p>
+          </div>
         </div>
       </div>
 

@@ -422,7 +422,9 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
                           <p className="text-xs text-slate-500 tabular-nums">{ord.clientPhone}</p>
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700">
-                          {ord.serviceTitle || ord.category} (×{ord.quantity})
+                          {ord.items && ord.items.length > 0
+                            ? `Boutique (${ord.items.length} réf.) : ${ord.items.map((it) => `${it.name} ×${it.quantity}`).join(', ')}`
+                            : `${ord.serviceTitle || ord.category} (×${ord.quantity})`}
                         </td>
                         <td className="py-3 px-4">
                           <OrderStatusBadge status={ord.status} />

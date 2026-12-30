@@ -61,6 +61,27 @@
       },
       "required": ["title", "category", "priceLabel", "active", "isIndicative"]
     },
+    "Product": {
+      "title": "Product",
+      "description": "Produit matériel informatique de la boutique E-FDR SERVICE.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["ordinateurs", "impression_consommables", "accessoires", "equipements_peripheriques"] },
+        "subcategory": { "type": "string", "maxLength": 100 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "specs": { "type": "string", "maxLength": 2000 },
+        "priceFcfa": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "stockStatus": { "type": "string", "enum": ["disponible", "stock_limite", "sur_commande", "indisponible"] },
+        "imageUrl": { "type": "string", "maxLength": 450000 },
+        "active": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "stockStatus", "active"]
+    },
     "Formation": {
       "title": "Formation",
       "description": "Formation informatique ou bureautique dispensée par le centre.",
@@ -357,7 +378,7 @@
         "date": { "type": "string", "maxLength": 20 },
         "beneficiary": { "type": "string", "maxLength": 140 },
         "motif": { "type": "string", "maxLength": 250 },
-        "category": { "type": "string", "enum": ["fournitures", "transport", "maintenance", "achats", "fonctionnement", "autres"] },
+        "category": { "type": "string", "enum": ["fournitures", "stock_materiel", "transport", "maintenance", "achats", "fonctionnement", "autres"] },
         "amount": { "type": "number" },
         "paymentMethod": { "type": "string", "enum": ["especes", "mobile_money", "virement", "autre"] },
         "receiptName": { "type": "string", "maxLength": 180 },
@@ -441,6 +462,10 @@
     "/services/{serviceId}": {
       "schema": { "$ref": "ServiceItem" },
       "description": "Catalogue public des services et tarifs indicatifs."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "Product" },
+      "description": "Catalogue public des matériels informatiques (lecture seule côté client)."
     },
     "/formations/{formationId}": {
       "schema": { "$ref": "Formation" },

@@ -10,19 +10,21 @@ interface HeaderProps {
 
 const PRIMARY_NAV: { route: PageRoute; label: string }[] = [
   { route: 'home', label: 'Accueil' },
+  { route: 'shop', label: 'Boutique' },
   { route: 'services', label: 'Services' },
   { route: 'formations', label: 'Formations' },
-  { route: 'pricing', label: 'Tarifs' },
   { route: 'contact', label: 'Contact' },
 ];
 
 const MOBILE_EXTRA_NAV: { route: PageRoute; label: string }[] = [
+  { route: 'pricing', label: 'Tarifs indicatifs' },
+  { route: 'guides', label: 'Conseils & Engagements' },
   { route: 'about', label: 'À propos' },
   { route: 'projects', label: 'Réalisations' },
   { route: 'news', label: 'Actualités' },
   { route: 'faq', label: 'FAQ & Avis' },
   { route: 'tracking', label: 'Suivi de demande' },
-  { route: 'admin', label: 'Administration' },
+  { route: 'login', label: 'Espace professionnel' },
 ];
 
 export function Header({ currentRoute, onNavigate }: HeaderProps) {

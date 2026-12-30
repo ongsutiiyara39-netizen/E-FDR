@@ -161,12 +161,121 @@ export const SETTLED_PAYMENT_METHODS: SettledPaymentMethod[] = [
 
 export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   fournitures: 'Fournitures',
+  stock_materiel: 'Achats / stock matériel',
   transport: 'Transport',
   maintenance: 'Maintenance',
-  achats: 'Achats',
+  achats: 'Autres achats',
   fonctionnement: 'Fonctionnement',
   autres: 'Autres charges',
 };
+
+export const REVENUE_CATEGORY_LABELS: Record<'materiel' | 'prestation' | 'formation' | 'autre', string> = {
+  materiel: 'Vente matériel informatique',
+  prestation: 'Prestations de services',
+  formation: 'Formations',
+  autre: 'Autre recette',
+};
+
+export const STOCK_STATUS_LABELS: Record<
+  'disponible' | 'stock_limite' | 'sur_commande' | 'indisponible',
+  string
+> = {
+  disponible: 'En stock',
+  stock_limite: 'Stock limité',
+  sur_commande: 'Sur commande',
+  indisponible: 'Indisponible',
+};
+
+export const PRODUCT_CATEGORIES: {
+  id: 'ordinateurs' | 'impression_consommables' | 'accessoires' | 'equipements_peripheriques';
+  letter: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  subcategories: string[];
+}[] = [
+  {
+    id: 'ordinateurs',
+    letter: 'A',
+    label: 'Ordinateurs',
+    shortLabel: 'Ordinateurs',
+    description: 'Postes adaptés aux études, à la bureautique, au travail professionnel et à la création graphique.',
+    subcategories: [
+      'Ordinateurs portables',
+      'Ordinateurs de bureau',
+      'PC professionnels',
+      'PC pour étudiants',
+      'PC pour infographie et graphisme',
+      'Accessoires et composants informatiques',
+    ],
+  },
+  {
+    id: 'impression_consommables',
+    letter: 'B',
+    label: 'Impression et consommables',
+    shortLabel: 'Impression',
+    description: 'Imprimantes de différentes gammes, encres, toners, tambours et papier d’impression.',
+    subcategories: [
+      'Imprimantes',
+      'Cartouches d’encre',
+      'Toners et encres',
+      'Tambours et consommables',
+      'Papier d’impression',
+    ],
+  },
+  {
+    id: 'accessoires',
+    letter: 'C',
+    label: 'Accessoires informatiques',
+    shortLabel: 'Accessoires',
+    description: 'Périphériques du quotidien, stockage externe, audio, visioconférence et connectique.',
+    subcategories: [
+      'Claviers',
+      'Souris',
+      'Tapis de souris',
+      'Clés USB',
+      'Disques durs externes',
+      'SSD',
+      'Casques et écouteurs',
+      'Haut-parleurs',
+      'Webcams',
+      'Câbles et adaptateurs',
+    ],
+  },
+  {
+    id: 'equipements_peripheriques',
+    letter: 'D',
+    label: 'Équipements et périphériques',
+    shortLabel: 'Équipements',
+    description: 'Écrans, protection électrique, connectivité réseau et projection pour bureaux et salles.',
+    subcategories: [
+      'Écrans et moniteurs',
+      'Onduleurs',
+      'Multiprises',
+      'Routeurs et équipements réseau',
+      'Vidéoprojecteurs',
+      'Autres équipements informatiques',
+    ],
+  },
+];
+
+/**
+ * Split a total FCFA amount into equal integer installments with the last
+ * installment adjusted so the sum equals the exact total.
+ */
+export function calculateInstallments(totalFcfa: number, count = 3): number[] {
+  const safeTotal = Math.max(0, Math.round(totalFcfa));
+  const safeCount = Math.max(1, Math.floor(count));
+  const base = Math.floor(safeTotal / safeCount);
+  const parts: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < safeCount - 1; i++) {
+    parts.push(base);
+    sum += base;
+  }
+  parts.push(safeTotal - sum);
+  return parts;
+}
 
 export const STAFF_ROLE_LABELS: Record<StaffRoleType, string> = {
   super_admin: 'Super administrateur',
@@ -176,16 +285,40 @@ export const STAFF_ROLE_LABELS: Record<StaffRoleType, string> = {
 };
 
 export const SERVICE_CATEGORIES = [
-  'CV & Documents',
-  'Impression & Scan',
-  'Infographie',
-  'Sérigraphie',
-  'Formation',
-  'Assistance numérique',
+  'Informatique',
+  'Infographie et sérigraphie',
+  'Prestations de services',
+  'Solutions numériques',
+  'Boutique informatique',
   'Autre prestation',
 ];
 
+export const MAIN_SERVICE_GROUPS = [
+  {
+    letter: 'A',
+    name: 'Informatique',
+    summary: 'Formation, installation, maintenance, assistance technique et optimisation de vos ordinateurs.',
+  },
+  {
+    letter: 'B',
+    name: 'Infographie et sérigraphie',
+    summary: 'Création graphique, identité visuelle, impression et personnalisation de supports publicitaires.',
+  },
+  {
+    letter: 'C',
+    name: 'Prestations de services',
+    summary: 'Saisie de mémoires et rapports, mise en page, photocopies, impressions et numérisation.',
+  },
+  {
+    letter: 'D',
+    name: 'Solutions numériques',
+    summary: 'Accompagnement informatique, démarches en ligne et conseil sur les outils numériques.',
+  },
+] as const;
+
 export const MAX_ATTACHMENT_BYTES = 240 * 1024; // ~240 KB raw (~320 KB base64) to stay strictly under Firestore 350k char rule limit
+export const MAX_PRODUCT_IMAGE_BYTES = 320 * 1024; // ~320 KB raw image for admin uploads
+export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const ALLOWED_ATTACHMENT_TYPES = [
   'image/png',
   'image/jpeg',

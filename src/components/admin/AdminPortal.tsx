@@ -22,6 +22,7 @@ import {
   MessageCircle,
   KeyRound,
   LayoutDashboard,
+  ShoppingBag,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePublicData } from '../../context/PublicDataContext';
@@ -46,6 +47,7 @@ import type {
   OrderRequest,
   OrderStatus,
   PageRoute,
+  ProductItem,
   QuoteItem,
   QuoteStatus,
   RegistrationStatus,
@@ -54,17 +56,22 @@ import type {
   TrainingRegistration,
 } from '../../types';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { LoginPage } from '../auth/LoginPage';
 import {
   OrderStatusBadge,
   QuoteStatusBadge,
   RegistrationStatusBadge,
 } from '../common/StatusBadge';
+import { FormationsManagerTab } from './FormationsManagerTab';
+import { ShopManagerTab } from './ShopManagerTab';
 
 type AdminTab =
   | 'dashboard'
+  | 'shop'
   | 'orders'
   | 'clients'
   | 'quotes'
+  | 'formations'
   | 'registrations'
   | 'services'
   | 'content'
@@ -74,28 +81,18 @@ type AdminTab =
   | 'users';
 
 export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => void }) {
-  const { user, isAdmin, isAccountingAuthorized, logout } = useAuth();
+  const { user, authReady, isAdmin, isAccountingAuthorized, logout } = useAuth();
   const {
     siteSettings,
     services,
     news,
     projects,
     formations,
-    testimonials,
     isFromDatabase,
-    firebaseConnected,
     refreshPublicData,
     seedInitialCatalog,
   } = usePublicData();
   const { showToast } = useToast();
-  const isOpenAccess = !user;
-
-  const notifyProtectedWrite = useCallback(() => {
-    showToast(
-      'Accès libre actif (sans mot de passe). Les modifications Firebase privées seront activées dès qu’on ajoute la connexion sécurisée ensemble.',
-      'info'
-    );
-  }, [showToast]);
 
   const [tab, setTab] = useState<AdminTab>('dashboard');
   const [loading, setLoading] = useState(false);
@@ -107,6 +104,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   const [registrations, setRegistrations] = useState<TrainingRegistration[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
   const [allTestimonials, setAllTestimonials] = useState<TestimonialItem[]>([]);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [usersList, setUsersList] = useState<ManagedUserItem[]>([]);
 
   // Order detail modal
@@ -166,11 +164,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   }, [siteSettings]);
 
   const loadAdminData = useCallback(async () => {
-    if (!isAdmin) {
-      // Open access mode: refresh live public Firebase catalog without requesting protected PII/private records.
-      await refreshPublicData();
-      return;
-    }
+    if (!isAdmin) return;
     setLoading(true);
     try {
       const overview = await apiFetch<{
@@ -180,6 +174,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
         messages: ContactMessage[];
         testimonials: TestimonialItem[];
         clients: ClientRecord[];
+        products?: ProductItem[];
       }>('/api/admin/overview');
 
       setOrders(overview.orders || []);
@@ -188,6 +183,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
       setMessages(overview.messages || []);
       setAllTestimonials(overview.testimonials || []);
       setClients(overview.clients || []);
+      setProducts(overview.products || []);
 
       if (isAccountingAuthorized) {
         const usersRes = await apiFetch<{ users: ManagedUserItem[] }>('/api/admin/users');
@@ -203,19 +199,15 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, isAccountingAuthorized, refreshPublicData, showToast]);
+  }, [isAdmin, isAccountingAuthorized, showToast]);
 
   useEffect(() => {
-    if (isAdmin) {
+    if (authReady && isAdmin) {
       loadAdminData();
     }
-  }, [isAdmin, loadAdminData]);
+  }, [authReady, isAdmin, loadAdminData]);
 
   const handleSeed = async () => {
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     try {
       await seedInitialCatalog();
       showToast('Catalogue initial enregistré.');
@@ -229,10 +221,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleUpdateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     if (!activeOrder) return;
     try {
       await apiPatch(`/api/admin/orders/${activeOrder.id}`, {
@@ -253,10 +241,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleAddClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     if (!cliName.trim() || !cliPhone.trim()) return;
     try {
       await apiPost('/api/admin/clients', {
@@ -285,10 +269,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleCreateQuote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     if (!qClientName.trim() || !qDesignation.trim()) return;
     try {
       const qty = Math.max(1, Number(qQty) || 1);
@@ -327,10 +307,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleAddService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     if (!newSrvTitle.trim() || !newSrvPrice.trim()) return;
     try {
       await apiPost('/api/admin/services', {
@@ -355,10 +331,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   };
 
   const handleToggleService = async (srvId: string, active: boolean) => {
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     try {
       await apiPatch(`/api/admin/services/${srvId}`, { active: !active });
       await refreshPublicData();
@@ -373,10 +345,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleAddNews = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     if (!newsTitle.trim() || !newsSummary.trim()) return;
     try {
       await apiPost('/api/admin/news', {
@@ -400,10 +368,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleAddProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     if (!projTitle.trim() || !projSummary.trim()) return;
     try {
       await apiPost('/api/admin/projects', {
@@ -427,10 +391,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const handleSaveSiteSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenAccess) {
-      notifyProtectedWrite();
-      return;
-    }
     try {
       await apiPut('/api/admin/site-settings', settingsForm);
       await refreshPublicData();
@@ -488,9 +448,21 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     }
   };
 
-  // Open access mode: no login/password wall on #/admin while the owner configures auth later.
-  // Only block if a non-admin account is explicitly signed in.
-  if (user && !isAdmin) {
+  if (!authReady) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center text-sm text-slate-500">
+        Vérification de la session sécurisée...
+      </div>
+    );
+  }
+
+  // Gate 1: Strict phone + password authentication
+  if (!user) {
+    return <LoginPage onNavigate={onNavigate} intendedRoute="admin" />;
+  }
+
+  // Gate 2: Require administrator role
+  if (!isAdmin) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 py-16 bg-slate-50">
         <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-8 space-y-5 text-center">
@@ -503,11 +475,11 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
             type="button"
             onClick={async () => {
               await logout();
-              onNavigate('admin');
+              onNavigate('login');
             }}
             className="w-full py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold"
           >
-            Revenir à l’administration
+            Changer de compte
           </button>
         </div>
       </div>
@@ -516,10 +488,12 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
   const tabs: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+    { id: 'shop', label: 'Gestion de la boutique', icon: ShoppingBag },
     { id: 'orders', label: 'Demandes & commandes', icon: ClipboardList },
     { id: 'clients', label: 'Clients', icon: UserCheck },
     { id: 'quotes', label: 'Devis', icon: FileText },
-    { id: 'registrations', label: 'Inscriptions', icon: GraduationCap },
+    { id: 'formations', label: 'Formations', icon: GraduationCap },
+    { id: 'registrations', label: 'Inscriptions', icon: Users },
     { id: 'services', label: 'Services & tarifs', icon: Layers },
     { id: 'content', label: 'Actualités & projets', icon: Newspaper },
     { id: 'testimonials', label: 'Modération avis', icon: Star },
@@ -550,9 +524,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
             <div className="min-w-0">
               <p className="font-display text-sm font-bold text-efdr-navy truncate">Administration</p>
               <p className="text-[11px] text-slate-500 truncate">
-                {user
-                  ? `${user.displayName} · ${user.role === 'comptable' ? 'Comptable' : 'Admin'}`
-                  : 'Accès libre · Firebase'}
+                {`${user.displayName} · ${user.role === 'comptable' ? 'Comptable' : 'Admin'}`}
               </p>
             </div>
           </div>
@@ -588,16 +560,14 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
               Ouvrir l’espace comptable
             </button>
           )}
-          {user && (
-            <button
-              type="button"
-              onClick={() => setPwdModalOpen(true)}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-50"
-            >
-              <KeyRound className="w-4 h-4" />
-              Changer le mot de passe
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setPwdModalOpen(true)}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-50"
+          >
+            <KeyRound className="w-4 h-4" />
+            Changer le mot de passe
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('home')}
@@ -606,19 +576,17 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
             <ArrowLeft className="w-4 h-4" />
             Site public
           </button>
-          {user && (
-            <button
-              type="button"
-              onClick={async () => {
-                await logout();
-                onNavigate('home');
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
-            >
-              <LogOut className="w-4 h-4" />
-              Déconnexion
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              onNavigate('home');
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
+          >
+            <LogOut className="w-4 h-4" />
+            Déconnexion
+          </button>
         </div>
       </aside>
 
@@ -629,9 +597,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
               {tabs.find((t) => t.id === tab)?.label}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              {user
-                ? `Connecté avec ${user.phone}${!isAccountingAuthorized ? ' · Données comptables strictement isolées' : ''}`
-                : `Accès public sans mot de passe · ${firebaseConnected ? 'Connecté à Firebase Firestore' : 'Données catalogue par défaut'}`}
+              {`Connecté avec ${user.phone}${!isAccountingAuthorized ? ' · Données comptables strictement isolées' : ''}`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -655,20 +621,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
             </button>
           </div>
         </div>
-
-        {isOpenAccess && (
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3 text-xs sm:text-sm text-blue-900 leading-relaxed">
-            <ShieldAlert className="w-5 h-5 text-efdr-blue-700 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-semibold">
-                Espace Administration ouvert sans mot de passe (relié à Firebase)
-              </p>
-              <p className="text-blue-800">
-                Vous pouvez parcourir librement le tableau de bord et consulter le catalogue public ({services.length} services, {formations.length} formations, {projects.length} réalisations, {news.length} actualités, {testimonials.length} avis publiés). Pour protéger vos clients et vos finances, les commandes privées, messages, fiches clients et modifications restent verrouillés dans Firebase jusqu’à ce que nous activions ensemble la connexion sécurisée.
-              </p>
-            </div>
-          </div>
-        )}
 
         {/* DASHBOARD OVERVIEW */}
         {tab === 'dashboard' && (
@@ -731,6 +683,27 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
           </div>
         )}
 
+        {/* SHOP MANAGEMENT */}
+        {tab === 'shop' && (
+          <ShopManagerTab
+            products={products}
+            onRefresh={async () => {
+              await loadAdminData();
+              await refreshPublicData();
+            }}
+          />
+        )}
+
+        {/* FORMATIONS MANAGEMENT */}
+        {tab === 'formations' && (
+          <FormationsManagerTab
+            formations={formations}
+            onRefresh={async () => {
+              await refreshPublicData();
+            }}
+          />
+        )}
+
         {/* ORDERS */}
         {tab === 'orders' && (
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -758,8 +731,13 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                           <p className="font-medium text-slate-900">{ord.clientName}</p>
                           <p className="text-xs text-slate-500 tabular-nums">{ord.clientPhone}</p>
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-700 max-w-xs truncate">
-                          {ord.serviceTitle || ord.category} (×{ord.quantity}) — {ord.description}
+                        <td className="py-3 px-4 text-xs text-slate-700 max-w-xs">
+                          <p className="truncate font-medium">
+                            {ord.items && ord.items.length > 0
+                              ? `Boutique (${ord.items.length} réf.) : ${ord.items.map((it) => `${it.name} ×${it.quantity}`).join(', ')}`
+                              : `${ord.serviceTitle || ord.category} (×${ord.quantity})`}
+                          </p>
+                          <p className="truncate text-slate-500">{ord.description}</p>
                         </td>
                         <td className="py-3 px-4">
                           <OrderStatusBadge status={ord.status} />
@@ -1066,10 +1044,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                     <button
                       type="button"
                       onClick={async () => {
-                        if (isOpenAccess) {
-                          notifyProtectedWrite();
-                          return;
-                        }
                         await apiDelete(`/api/admin/news/${n.id}`);
                         await refreshPublicData();
                       }}
@@ -1103,10 +1077,6 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                     <button
                       type="button"
                       onClick={async () => {
-                        if (isOpenAccess) {
-                          notifyProtectedWrite();
-                          return;
-                        }
                         await apiDelete(`/api/admin/projects/${p.id}`);
                         await refreshPublicData();
                       }}
@@ -1357,8 +1327,23 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700 space-y-1">
-              <p><strong>Prestation :</strong> {activeOrder.serviceTitle || activeOrder.category} (×{activeOrder.quantity})</p>
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700 space-y-1.5">
+              <p><strong>Demande :</strong> {activeOrder.serviceTitle || activeOrder.category} (×{activeOrder.quantity})</p>
+              {activeOrder.items && activeOrder.items.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded p-2 space-y-1">
+                  <p className="font-semibold text-efdr-navy">Articles boutique demandés :</p>
+                  <ul className="space-y-0.5 text-slate-600">
+                    {activeOrder.items.map((it, idx) => (
+                      <li key={`${it.productId}-${idx}`} className="flex justify-between gap-2 tabular-nums">
+                        <span>{it.name} {it.brand ? `(${it.brand})` : ''} ×{it.quantity}</span>
+                        <span className="font-mono">
+                          {typeof it.priceFcfa === 'number' ? formatFCFA(it.priceFcfa * it.quantity) : 'Sur devis'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <p><strong>Description :</strong> {activeOrder.description}</p>
               {activeOrder.attachmentDataUrl && (
                 <a href={activeOrder.attachmentDataUrl} download={activeOrder.attachmentName || 'piece-jointe'} className="inline-block text-efdr-blue-700 hover:underline pt-1">

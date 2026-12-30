@@ -1,11 +1,13 @@
 export type PageRoute =
   | 'home'
   | 'about'
+  | 'shop'
   | 'services'
   | 'formations'
   | 'projects'
   | 'news'
   | 'pricing'
+  | 'guides'
   | 'faq'
   | 'contact'
   | 'order'
@@ -13,6 +15,16 @@ export type PageRoute =
   | 'login'
   | 'admin'
   | 'accounting';
+
+export type ProductCategory =
+  | 'ordinateurs'
+  | 'impression_consommables'
+  | 'accessoires'
+  | 'equipements_peripheriques';
+
+export type StockStatus = 'disponible' | 'stock_limite' | 'sur_commande' | 'indisponible';
+
+export type RevenueCategory = 'materiel' | 'prestation' | 'formation' | 'autre';
 
 export type AppUserRole = 'admin' | 'comptable';
 
@@ -71,6 +83,7 @@ export type SettledPaymentMethod = 'especes' | 'mobile_money' | 'virement' | 'au
 
 export type ExpenseCategory =
   | 'fournitures'
+  | 'stock_materiel'
   | 'transport'
   | 'maintenance'
   | 'achats'
@@ -129,14 +142,47 @@ export interface ServiceItem {
   sortOrder?: number;
 }
 
+export interface ProductItem {
+  id: string;
+  name: string;
+  category: ProductCategory;
+  subcategory?: string;
+  brand?: string;
+  description?: string;
+  specs?: string;
+  priceFcfa?: number | null;
+  stockQty?: number | null;
+  stockStatus: StockStatus;
+  imageUrl?: string;
+  active: boolean;
+  archived?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface QuoteCartItem {
+  productId: string;
+  name: string;
+  category: ProductCategory;
+  brand?: string;
+  priceFcfa?: number | null;
+  quantity: number;
+}
+
 export interface FormationItem {
   id: string;
+  moduleNumber?: number;
   title: string;
   level: string;
   duration: string;
   objectives?: string;
   prerequisites?: string;
+  priceFcfa?: number | null;
   priceLabel: string;
+  installmentsCount?: number;
+  syllabus?: string[];
+  syllabusIndicative?: boolean;
+  registrationTerms?: string;
   nextSessionDate?: string;
   capacity?: number;
   enrolledCount?: number;
@@ -211,6 +257,7 @@ export interface ContactMessage {
 export interface OrderRequest {
   id: string;
   refCode: string;
+  orderType?: 'service' | 'boutique' | 'devis_boutique';
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
@@ -218,6 +265,7 @@ export interface OrderRequest {
   serviceTitle?: string;
   description: string;
   quantity: number;
+  items?: QuoteCartItem[];
   formatSpecs?: string;
   desiredDeadline?: string;
   attachmentName?: string;
@@ -285,6 +333,7 @@ export interface InvoiceItem {
   id: string;
   invoiceNumber: string;
   sourceType: 'manuelle' | 'commande';
+  revenueCategory?: RevenueCategory;
   orderId?: string;
   orderRef?: string;
   issueDate: string;
@@ -338,6 +387,7 @@ export interface CashEntryItem {
   date: string;
   motif: string;
   origin: string;
+  revenueCategory?: RevenueCategory;
   amount: number;
   paymentMethod: SettledPaymentMethod;
   invoiceRef?: string;

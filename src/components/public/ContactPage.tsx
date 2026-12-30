@@ -31,20 +31,43 @@ export function ContactPage() {
 
     setSubmitting(true);
     const msgId = generateDocId('msg');
-    try {
-      const payload: Record<string, unknown> = {
-        fullName: fullName.trim().slice(0, 120),
-        phone: phone.trim().slice(0, 40),
-        subject: subject.trim().slice(0, 160),
-        message: message.trim().slice(0, 2000),
-        status: 'nouveau',
-        createdAt: serverTimestamp(),
-      };
-      if (email.trim()) payload.email = email.trim().slice(0, 120);
+    const apiPayload = {
+      fullName: fullName.trim().slice(0, 120),
+      phone: phone.trim().slice(0, 40),
+      ...(email.trim() ? { email: email.trim().slice(0, 120) } : {}),
+      subject: subject.trim().slice(0, 160),
+      message: message.trim().slice(0, 2000),
+    };
 
-      await setDoc(doc(db, 'contact_messages', msgId), payload).catch((err) => {
-        handleFirestoreError(err, OperationType.CREATE, `contact_messages/${msgId}`);
-      });
+    try {
+      let savedViaApi = false;
+      try {
+        const res = await fetch('/api/public/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(apiPayload),
+        });
+        if (res.ok) {
+          savedViaApi = true;
+        } else if (res.status >= 400 && res.status < 500) {
+          const data = await res.json().catch(() => ({}));
+          showToast(data.error || 'Veuillez vérifier les informations saisies.', 'error');
+          return;
+        }
+      } catch {
+        // Backend unreachable (e.g. static hosting) — fall back to Firestore
+      }
+
+      if (!savedViaApi) {
+        const payload: Record<string, unknown> = {
+          ...apiPayload,
+          status: 'nouveau',
+          createdAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'contact_messages', msgId), payload).catch((err) => {
+          handleFirestoreError(err, OperationType.CREATE, `contact_messages/${msgId}`);
+        });
+      }
 
       setSent(true);
       setFullName('');

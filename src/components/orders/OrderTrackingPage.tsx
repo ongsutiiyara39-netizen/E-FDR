@@ -44,14 +44,35 @@ export function OrderTrackingPage({ initialRef }: { initialRef?: string }) {
     setError(null);
     setResult(null);
     try {
-      const snap = await getDoc(doc(db, 'order_tracking', cleaned)).catch((err) => {
-        handleFirestoreError(err, OperationType.GET, `order_tracking/${cleaned}`);
-      });
-      if (!snap.exists()) {
-        setError(`Aucune demande trouvée pour la référence « ${cleaned} ».`);
-        return;
+      let apiResolved = false;
+      try {
+        const res = await fetch(`/api/public/tracking/${encodeURIComponent(cleaned)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.tracking) {
+            setResult(data.tracking as OrderTracking);
+            apiResolved = true;
+          } else if (data && data.refCode) {
+            setResult(data as OrderTracking);
+            apiResolved = true;
+          }
+        } else if (res.status === 404) {
+          // Try Firestore fallback before declaring not found
+        }
+      } catch {
+        // Backend unreachable — fall back to Firestore
       }
-      setResult(snap.data() as OrderTracking);
+
+      if (!apiResolved) {
+        const snap = await getDoc(doc(db, 'order_tracking', cleaned)).catch((err) => {
+          handleFirestoreError(err, OperationType.GET, `order_tracking/${cleaned}`);
+        });
+        if (!snap.exists()) {
+          setError(`Aucune demande trouvée pour la référence « ${cleaned} ».`);
+          return;
+        }
+        setResult(snap.data() as OrderTracking);
+      }
     } catch {
       setError('Impossible de vérifier cette référence pour le moment.');
     } finally {

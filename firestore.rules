@@ -138,6 +138,10 @@ service cloud.firestore {
       allow get, list: if true;
       allow create, update, delete: if false;
     }
+    match /products/{productId} {
+      allow get, list: if resource.data.active == true && (!('archived' in resource.data) || resource.data.archived != true);
+      allow create, update, delete: if false;
+    }
 
     // ---- Public submission forms (strictly validated create-only, zero public reads of PII) ----
     match /testimonials/{testimonialId} {

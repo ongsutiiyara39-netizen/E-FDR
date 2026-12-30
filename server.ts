@@ -57,6 +57,7 @@ interface DatabaseSchema {
   recoveryCodeHash: string | null;
   siteSettings: Record<string, unknown>;
   accountingSettings: Record<string, unknown>;
+  products: Record<string, unknown>[];
   services: Record<string, unknown>[];
   formations: Record<string, unknown>[];
   projects: Record<string, unknown>[];
@@ -133,12 +134,13 @@ function verifySecret(secret: string, salt: string, expectedHashHex: string): bo
 
 function createInitialDb(): DatabaseSchema {
   return {
-    version: 2,
+    version: 3,
     users: [],
     recoveryCodeSalt: null,
     recoveryCodeHash: null,
     siteSettings: { ...DEFAULT_SITE_SETTINGS },
     accountingSettings: { ...DEFAULT_ACCOUNTING_SETTINGS },
+    products: [],
     services: INITIAL_SERVICES.map((s) => ({ ...s })),
     formations: INITIAL_FORMATIONS.map((f) => ({ ...f })),
     projects: INITIAL_PROJECTS.map((p) => ({ ...p })),
@@ -173,10 +175,11 @@ function loadDb(): DatabaseSchema {
     }
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    return {
+    const merged: DatabaseSchema = {
       ...createInitialDb(),
       ...parsed,
       users: Array.isArray(parsed.users) ? parsed.users : [],
+      products: Array.isArray(parsed.products) ? parsed.products : [],
       invoiceHistory:
         parsed.invoiceHistory && typeof parsed.invoiceHistory === 'object'
           ? parsed.invoiceHistory
@@ -184,10 +187,34 @@ function loadDb(): DatabaseSchema {
       counters:
         parsed.counters && typeof parsed.counters === 'object' ? parsed.counters : {},
     };
+    // Safe non-destructive v3 migration: preserve all customer, order, client, quote,
+    // invoice, payment, cash, and auth records while upgrading default catalog entries
+    // to the 3 official formations (195k/200k/220k FCFA) and 4 service categories.
+    if (Number(parsed.version || 0) < 3) {
+      merged.formations = INITIAL_FORMATIONS.map((f) => ({ ...f }));
+      merged.services = INITIAL_SERVICES.map((s) => ({ ...s }));
+      merged.faqs = INITIAL_FAQS.map((f) => ({ ...f }));
+      merged.version = 3;
+      saveDb(merged);
+    }
+    return merged;
   } catch (err) {
     console.error('Database load error, initializing fresh store:', err);
     return createInitialDb();
   }
+}
+
+function sanitizeImageUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed.length <= 450000 ? trimmed : '';
+  }
+  if (/^https:\/\/[^\s<>"]+$/.test(trimmed) && trimmed.length <= 500) {
+    return trimmed;
+  }
+  return '';
 }
 
 function saveDb(data: DatabaseSchema): void {
@@ -714,6 +741,7 @@ app.get('/api/public/catalog', (_req, res) => {
   res.json({
     isFromDatabase: db.services.length > 0,
     siteSettings: db.siteSettings,
+    products: db.products.filter((p) => p.active !== false && p.archived !== true),
     services: [...db.services].sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0)),
     formations: db.formations,
     projects: db.projects.filter((p) => p.clientAuthorized !== false),
@@ -745,7 +773,22 @@ app.get('/api/public/tracking/:refCode', (req, res) => {
   });
 });
 
+const orderCartItemSchema = z.object({
+  productId: z.string().min(1).max(80),
+  name: z.string().min(1).max(160),
+  category: z.enum([
+    'ordinateurs',
+    'impression_consommables',
+    'accessoires',
+    'equipements_peripheriques',
+  ]),
+  brand: z.string().max(100).optional(),
+  priceFcfa: z.number().nonnegative().nullable().optional(),
+  quantity: z.number().int().min(1).max(10000),
+});
+
 const orderSchema = z.object({
+  orderType: z.enum(['service', 'boutique', 'devis_boutique']).optional().default('service'),
   clientName: z.string().min(1).max(120),
   clientPhone: z.string().min(4).max(40),
   clientEmail: z.string().max(120).optional().default(''),
@@ -753,6 +796,7 @@ const orderSchema = z.object({
   serviceTitle: z.string().max(140).optional().default(''),
   description: z.string().min(1).max(2000),
   quantity: z.number().int().min(1).max(1000000),
+  items: z.array(orderCartItemSchema).max(50).optional(),
   formatSpecs: z.string().max(250).optional().default(''),
   desiredDeadline: z.string().max(60).optional().default(''),
   attachmentName: z.string().max(180).optional(),
@@ -774,6 +818,7 @@ app.post('/api/public/orders', (req, res) => {
   const order = {
     id: refCode,
     refCode,
+    orderType: d.orderType,
     clientName: d.clientName.trim(),
     clientPhone: d.clientPhone.trim(),
     ...(d.clientEmail.trim() ? { clientEmail: d.clientEmail.trim() } : {}),
@@ -781,6 +826,7 @@ app.post('/api/public/orders', (req, res) => {
     ...(d.serviceTitle.trim() ? { serviceTitle: d.serviceTitle.trim() } : {}),
     description: d.description.trim(),
     quantity: d.quantity,
+    ...(Array.isArray(d.items) && d.items.length > 0 ? { items: d.items } : {}),
     ...(d.formatSpecs.trim() ? { formatSpecs: d.formatSpecs.trim() } : {}),
     ...(d.desiredDeadline ? { desiredDeadline: d.desiredDeadline } : {}),
     ...(d.attachmentName && d.attachmentDataUrl
@@ -906,6 +952,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
     testimonials: db.testimonials,
     clients: db.clients,
     siteSettings: db.siteSettings,
+    products: db.products,
     services: db.services,
     formations: db.formations,
     projects: db.projects,
@@ -1059,10 +1106,254 @@ app.patch('/api/admin/services/:id', requireAuth, requireAdmin, (req, res) => {
     return;
   }
   if (typeof req.body.active === 'boolean') srv.active = req.body.active;
+  if (typeof req.body.title === 'string' && req.body.title.trim()) srv.title = req.body.title.trim().slice(0, 140);
+  if (typeof req.body.category === 'string' && req.body.category.trim()) srv.category = req.body.category.trim().slice(0, 60);
+  if (typeof req.body.description === 'string') srv.description = req.body.description.trim().slice(0, 800);
   if (typeof req.body.priceLabel === 'string') srv.priceLabel = req.body.priceLabel.trim().slice(0, 80);
+  if (typeof req.body.unit === 'string') srv.unit = req.body.unit.trim().slice(0, 60);
+  if (typeof req.body.precision === 'string') srv.precision = req.body.precision.trim().slice(0, 250);
   if (typeof req.body.isIndicative === 'boolean') srv.isIndicative = req.body.isIndicative;
+  if (typeof req.body.onQuote === 'boolean') srv.onQuote = req.body.onQuote;
   saveDb(db);
   res.json({ service: srv });
+});
+
+// ---- Admin Boutique / Products CRUD ----
+const productCategoryEnum = z.enum([
+  'ordinateurs',
+  'impression_consommables',
+  'accessoires',
+  'equipements_peripheriques',
+]);
+const stockStatusEnum = z.enum(['disponible', 'stock_limite', 'sur_commande', 'indisponible']);
+
+const productCreateSchema = z.object({
+  name: z.string().min(2).max(160),
+  category: productCategoryEnum,
+  subcategory: z.string().max(100).optional().default(''),
+  brand: z.string().max(100).optional().default(''),
+  description: z.string().max(1500).optional().default(''),
+  specs: z.string().max(2000).optional().default(''),
+  priceFcfa: z.number().nonnegative().max(100000000).nullable().optional(),
+  stockQty: z.number().int().min(0).max(1000000).nullable().optional(),
+  stockStatus: stockStatusEnum.optional().default('sur_commande'),
+  imageUrl: z.string().max(450000).optional().default(''),
+  active: z.boolean().optional().default(true),
+});
+
+app.get('/api/admin/products', requireAuth, requireAdmin, (_req, res) => {
+  res.json({ products: db.products });
+});
+
+app.post('/api/admin/products', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  const parsed = productCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Données produit invalides.' });
+    return;
+  }
+  const d = parsed.data;
+  const now = new Date().toISOString();
+  const safeImage = sanitizeImageUrl(d.imageUrl);
+  if (d.imageUrl && d.imageUrl.trim() && !safeImage) {
+    res.status(400).json({ error: 'Format d’image non autorisé. Utilisez PNG, JPG, WEBP (max. 320 Ko) ou URL HTTPS.' });
+    return;
+  }
+  const product = {
+    id: `prd_${crypto.randomUUID().slice(0, 10)}`,
+    name: d.name.trim(),
+    category: d.category,
+    subcategory: d.subcategory.trim(),
+    brand: d.brand.trim(),
+    description: d.description.trim(),
+    specs: d.specs.trim(),
+    priceFcfa: typeof d.priceFcfa === 'number' ? Math.round(d.priceFcfa) : null,
+    stockQty: typeof d.stockQty === 'number' ? d.stockQty : null,
+    stockStatus: d.stockStatus,
+    imageUrl: safeImage,
+    active: d.active,
+    archived: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.products.unshift(product);
+  appendAudit(
+    'PRODUIT_CREE',
+    'product',
+    `${product.name} (${product.category})`,
+    `${req.session!.displayName} (${req.session!.phoneDisplay})`,
+    product.id
+  );
+  saveDb(db);
+  res.status(201).json({ product });
+});
+
+app.patch('/api/admin/products/:id', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  const product = db.products.find((p) => p.id === req.params.id);
+  if (!product) {
+    res.status(404).json({ error: 'Produit introuvable.' });
+    return;
+  }
+  const b = req.body || {};
+  if (typeof b.name === 'string' && b.name.trim().length >= 2) product.name = b.name.trim().slice(0, 160);
+  if (['ordinateurs', 'impression_consommables', 'accessoires', 'equipements_peripheriques'].includes(b.category)) {
+    product.category = b.category;
+  }
+  if (typeof b.subcategory === 'string') product.subcategory = b.subcategory.trim().slice(0, 100);
+  if (typeof b.brand === 'string') product.brand = b.brand.trim().slice(0, 100);
+  if (typeof b.description === 'string') product.description = b.description.trim().slice(0, 1500);
+  if (typeof b.specs === 'string') product.specs = b.specs.trim().slice(0, 2000);
+  if (b.priceFcfa === null || b.priceFcfa === '') {
+    product.priceFcfa = null;
+  } else if (typeof b.priceFcfa === 'number' && Number.isFinite(b.priceFcfa) && b.priceFcfa >= 0) {
+    product.priceFcfa = Math.round(b.priceFcfa);
+  }
+  if (b.stockQty === null || b.stockQty === '') {
+    product.stockQty = null;
+  } else if (typeof b.stockQty === 'number' && Number.isFinite(b.stockQty) && b.stockQty >= 0) {
+    product.stockQty = Math.floor(b.stockQty);
+  }
+  if (['disponible', 'stock_limite', 'sur_commande', 'indisponible'].includes(b.stockStatus)) {
+    product.stockStatus = b.stockStatus;
+  }
+  if (typeof b.imageUrl === 'string') {
+    const safeImage = sanitizeImageUrl(b.imageUrl);
+    if (b.imageUrl.trim() && !safeImage) {
+      res.status(400).json({ error: 'Format d’image non autorisé. Utilisez PNG, JPG, WEBP ou URL HTTPS.' });
+      return;
+    }
+    product.imageUrl = safeImage;
+  }
+  if (typeof b.active === 'boolean') product.active = b.active;
+  if (typeof b.archived === 'boolean') product.archived = b.archived;
+  product.updatedAt = new Date().toISOString();
+  appendAudit(
+    'PRODUIT_MODIFIE',
+    'product',
+    `${product.name} — statut: ${product.stockStatus}`,
+    `${req.session!.displayName} (${req.session!.phoneDisplay})`,
+    String(product.id)
+  );
+  saveDb(db);
+  res.json({ product });
+});
+
+app.delete('/api/admin/products/:id', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  const permanent = req.query.permanent === 'true';
+  const idx = db.products.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Produit introuvable.' });
+    return;
+  }
+  const actor = `${req.session!.displayName} (${req.session!.phoneDisplay})`;
+  if (permanent) {
+    const [removed] = db.products.splice(idx, 1);
+    appendAudit('PRODUIT_SUPPRIME', 'product', `Suppression définitive : ${removed.name}`, actor, String(removed.id));
+  } else {
+    db.products[idx].archived = true;
+    db.products[idx].active = false;
+    db.products[idx].updatedAt = new Date().toISOString();
+    appendAudit('PRODUIT_ARCHIVE', 'product', `Archivage : ${db.products[idx].name}`, actor, String(db.products[idx].id));
+  }
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+// ---- Admin Formations CRUD ----
+function formatFcfaLabel(priceFcfa: number): string {
+  return `${Math.round(priceFcfa).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FCFA`;
+}
+
+app.post('/api/admin/formations', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  const b = req.body || {};
+  if (!b.title || typeof b.title !== 'string' || b.title.trim().length < 2) {
+    res.status(400).json({ error: 'Intitulé de formation requis.' });
+    return;
+  }
+  const priceFcfa =
+    typeof b.priceFcfa === 'number' && Number.isFinite(b.priceFcfa) && b.priceFcfa >= 0
+      ? Math.round(b.priceFcfa)
+      : null;
+  const formation = {
+    id: `frm_${crypto.randomUUID().slice(0, 8)}`,
+    moduleNumber: Number.isFinite(Number(b.moduleNumber)) ? Number(b.moduleNumber) : db.formations.length + 1,
+    title: b.title.trim().slice(0, 160),
+    level: String(b.level || 'Tous niveaux').trim().slice(0, 60),
+    duration: String(b.duration || 'À confirmer').trim().slice(0, 120),
+    objectives: String(b.objectives || '').trim().slice(0, 1000),
+    prerequisites: String(b.prerequisites || '').trim().slice(0, 300),
+    priceFcfa,
+    priceLabel: priceFcfa !== null ? formatFcfaLabel(priceFcfa) : String(b.priceLabel || 'Sur devis').trim().slice(0, 80),
+    installmentsCount: Math.max(1, Math.min(12, Math.floor(Number(b.installmentsCount) || 3))),
+    syllabus: Array.isArray(b.syllabus)
+      ? b.syllabus.map((x: unknown) => String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 30)
+      : [],
+    syllabusIndicative: typeof b.syllabusIndicative === 'boolean' ? b.syllabusIndicative : true,
+    registrationTerms: String(b.registrationTerms || '').trim().slice(0, 800),
+    nextSessionDate: String(b.nextSessionDate || 'À confirmer').trim().slice(0, 120),
+    capacity: Math.max(1, Math.floor(Number(b.capacity) || 15)),
+    enrolledCount: Math.max(0, Math.floor(Number(b.enrolledCount) || 0)),
+    isIndicative: Boolean(b.isIndicative),
+    active: b.active !== false,
+  };
+  db.formations.push(formation);
+  appendAudit('FORMATION_CREEE', 'formation', `${formation.title} — ${formation.priceLabel}`, `${req.session!.displayName} (${req.session!.phoneDisplay})`, formation.id);
+  saveDb(db);
+  res.status(201).json({ formation });
+});
+
+app.patch('/api/admin/formations/:id', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  const f = db.formations.find((item) => item.id === req.params.id);
+  if (!f) {
+    res.status(404).json({ error: 'Formation introuvable.' });
+    return;
+  }
+  const b = req.body || {};
+  if (typeof b.moduleNumber === 'number' && Number.isFinite(b.moduleNumber) && b.moduleNumber >= 1) {
+    f.moduleNumber = Math.floor(b.moduleNumber);
+  }
+  if (typeof b.title === 'string' && b.title.trim()) f.title = b.title.trim().slice(0, 160);
+  if (typeof b.level === 'string') f.level = b.level.trim().slice(0, 60);
+  if (typeof b.duration === 'string') f.duration = b.duration.trim().slice(0, 120);
+  if (typeof b.objectives === 'string') f.objectives = b.objectives.trim().slice(0, 1000);
+  if (typeof b.prerequisites === 'string') f.prerequisites = b.prerequisites.trim().slice(0, 300);
+  if (b.priceFcfa === null || b.priceFcfa === '') {
+    f.priceFcfa = null;
+    if (typeof b.priceLabel === 'string') f.priceLabel = b.priceLabel.trim().slice(0, 80);
+  } else if (typeof b.priceFcfa === 'number' && Number.isFinite(b.priceFcfa) && b.priceFcfa >= 0) {
+    const rounded = Math.round(b.priceFcfa);
+    f.priceFcfa = rounded;
+    f.priceLabel = formatFcfaLabel(rounded);
+  } else if (typeof b.priceLabel === 'string' && b.priceLabel.trim()) {
+    f.priceLabel = b.priceLabel.trim().slice(0, 80);
+  }
+  if (typeof b.installmentsCount === 'number' && Number.isFinite(b.installmentsCount)) {
+    f.installmentsCount = Math.max(1, Math.min(12, Math.floor(b.installmentsCount)));
+  }
+  if (Array.isArray(b.syllabus)) {
+    f.syllabus = b.syllabus.map((x: unknown) => String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 30);
+  }
+  if (typeof b.syllabusIndicative === 'boolean') f.syllabusIndicative = b.syllabusIndicative;
+  if (typeof b.registrationTerms === 'string') f.registrationTerms = b.registrationTerms.trim().slice(0, 800);
+  if (typeof b.nextSessionDate === 'string') f.nextSessionDate = b.nextSessionDate.trim().slice(0, 120);
+  if (typeof b.capacity === 'number' && Number.isFinite(b.capacity)) f.capacity = Math.max(1, Math.floor(b.capacity));
+  if (typeof b.enrolledCount === 'number' && Number.isFinite(b.enrolledCount)) f.enrolledCount = Math.max(0, Math.floor(b.enrolledCount));
+  if (typeof b.isIndicative === 'boolean') f.isIndicative = b.isIndicative;
+  if (typeof b.active === 'boolean') f.active = b.active;
+  appendAudit('FORMATION_MODIFIEE', 'formation', `${f.title} — ${f.priceLabel}`, `${req.session!.displayName} (${req.session!.phoneDisplay})`, String(f.id));
+  saveDb(db);
+  res.json({ formation: f });
+});
+
+app.delete('/api/admin/formations/:id', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  const idx = db.formations.findIndex((f) => f.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Formation introuvable.' });
+    return;
+  }
+  const [removed] = db.formations.splice(idx, 1);
+  appendAudit('FORMATION_SUPPRIMEE', 'formation', `Suppression formation : ${removed.title}`, `${req.session!.displayName} (${req.session!.phoneDisplay})`);
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/news', requireAuth, requireAdmin, (req, res) => {
@@ -1368,10 +1659,15 @@ app.post('/api/accounting/invoices', requireAuth, requireAccounting, (req: Authe
   const now = new Date().toISOString();
   const issueDate = String(b.issueDate || now.slice(0, 10));
 
+  const revenueCategory = ['materiel', 'prestation', 'formation', 'autre'].includes(b.revenueCategory)
+    ? b.revenueCategory
+    : 'prestation';
+
   const invoice: Record<string, unknown> = {
     id,
     invoiceNumber,
     sourceType: b.sourceType === 'commande' ? 'commande' : 'manuelle',
+    revenueCategory,
     ...(b.orderId ? { orderId: String(b.orderId) } : {}),
     ...(b.orderRef ? { orderRef: String(b.orderRef) } : {}),
     issueDate,
@@ -1414,6 +1710,7 @@ app.post('/api/accounting/invoices', requireAuth, requireAccounting, (req: Authe
       date: issueDate,
       motif: `Règlement facture ${invoiceNumber}`,
       origin: String(b.clientName).trim().slice(0, 140),
+      revenueCategory,
       amount: paidAmount,
       paymentMethod,
       invoiceRef: invoiceNumber,
@@ -1508,6 +1805,11 @@ app.patch('/api/accounting/invoices/:id', requireAuth, requireAccounting, (req: 
   }
   const now = new Date().toISOString();
   inv.sourceType = b.sourceType === 'commande' ? 'commande' : 'manuelle';
+  if (['materiel', 'prestation', 'formation', 'autre'].includes(b.revenueCategory)) {
+    inv.revenueCategory = b.revenueCategory;
+  } else if (!inv.revenueCategory) {
+    inv.revenueCategory = 'prestation';
+  }
   inv.orderId = b.orderId || inv.orderId;
   inv.orderRef = b.orderRef || inv.orderRef;
   inv.issueDate = issueDate;
@@ -1549,6 +1851,7 @@ app.patch('/api/accounting/invoices/:id', requireAuth, requireAccounting, (req: 
       date: issueDate,
       motif: `Règlement facture ${inv.invoiceNumber}`,
       origin: String(inv.clientName),
+      revenueCategory: inv.revenueCategory || 'prestation',
       amount: paidAmount,
       paymentMethod,
       invoiceRef: inv.invoiceNumber,
@@ -1627,6 +1930,7 @@ app.post('/api/accounting/invoices/:id/payments', requireAuth, requireAccounting
     date,
     motif: `Règlement facture ${inv.invoiceNumber}`,
     origin: String(inv.clientName),
+    revenueCategory: inv.revenueCategory || 'prestation',
     amount,
     paymentMethod: method,
     invoiceRef: inv.invoiceNumber,
@@ -1732,11 +2036,15 @@ app.post('/api/accounting/cash-entries', requireAuth, requireAccounting, (req: A
   const method = ['especes', 'mobile_money', 'virement', 'autre'].includes(b.paymentMethod)
     ? b.paymentMethod
     : 'especes';
+  const revenueCategory = ['materiel', 'prestation', 'formation', 'autre'].includes(b.revenueCategory)
+    ? b.revenueCategory
+    : 'prestation';
   const entry = {
     id: `in_${crypto.randomUUID().slice(0, 10)}`,
     date: String(b.date || new Date().toISOString().slice(0, 10)),
     motif: String(b.motif).trim().slice(0, 250),
     origin: String(b.origin).trim().slice(0, 140),
+    revenueCategory,
     amount,
     paymentMethod: method,
     ...(b.invoiceRef ? { invoiceRef: String(b.invoiceRef).trim().slice(0, 60) } : {}),
@@ -1747,7 +2055,7 @@ app.post('/api/accounting/cash-entries', requireAuth, requireAccounting, (req: A
     createdAt: new Date().toISOString(),
   };
   db.cashEntries.unshift(entry);
-  appendAudit(entry.isCorrection ? 'CORRECTION_ENTREE_CAISSE' : 'ENTREE_CAISSE', 'cash_entry', `${entry.motif} — ${amount} FCFA (${method})`, actorLabel);
+  appendAudit(entry.isCorrection ? 'CORRECTION_ENTREE_CAISSE' : 'ENTREE_CAISSE', 'cash_entry', `${entry.motif} (${revenueCategory}) — ${amount} FCFA (${method})`, actorLabel);
   saveDb(db);
   res.status(201).json({ entry });
 });
@@ -1761,7 +2069,7 @@ app.post('/api/accounting/cash-exits', requireAuth, requireAccounting, (req: Aut
     res.status(400).json({ error: 'Bénéficiaire, motif et montant non nul requis.' });
     return;
   }
-  const category = ['fournitures', 'transport', 'maintenance', 'achats', 'fonctionnement', 'autres'].includes(b.category)
+  const category = ['fournitures', 'stock_materiel', 'transport', 'maintenance', 'achats', 'fonctionnement', 'autres'].includes(b.category)
     ? b.category
     : 'autres';
   const method = ['especes', 'mobile_money', 'virement', 'autre'].includes(b.paymentMethod)

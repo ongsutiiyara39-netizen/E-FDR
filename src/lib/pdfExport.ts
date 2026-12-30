@@ -15,6 +15,7 @@ import {
   INVOICE_STATUS_LABELS,
   OFFICIAL_CENTER,
   PAYMENT_METHOD_LABELS,
+  REVENUE_CATEGORY_LABELS,
 } from './constants';
 
 async function loadLogoDataUrl(): Promise<string | null> {
@@ -395,7 +396,7 @@ export async function generateCashStatementPDF(
       formatDateFR(e.date),
       e.isCorrection ? 'Correction Entrée' : 'Entrée',
       e.origin,
-      e.motif,
+      `${REVENUE_CATEGORY_LABELS[e.revenueCategory || 'prestation']} — ${e.motif}`,
       e.invoiceRef || '—',
       PAYMENT_METHOD_LABELS[e.paymentMethod],
       formatFCFA(e.amount),

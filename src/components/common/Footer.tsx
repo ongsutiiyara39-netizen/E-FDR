@@ -49,11 +49,12 @@ export function Footer({ onNavigate }: FooterProps) {
             <ul className="space-y-2.5 text-sm">
               {[
                 { route: 'home' as PageRoute, label: 'Accueil' },
-                { route: 'about' as PageRoute, label: 'À propos' },
+                { route: 'shop' as PageRoute, label: 'Boutique informatique' },
                 { route: 'services' as PageRoute, label: 'Nos services' },
                 { route: 'formations' as PageRoute, label: 'Nos formations' },
                 { route: 'projects' as PageRoute, label: 'Nos réalisations' },
                 { route: 'news' as PageRoute, label: 'Actualités et promotions' },
+                { route: 'about' as PageRoute, label: 'À propos' },
               ].map((link) => (
                 <li key={link.route}>
                   <button
@@ -74,6 +75,7 @@ export function Footer({ onNavigate }: FooterProps) {
             <ul className="space-y-2.5 text-sm">
               {[
                 { route: 'pricing' as PageRoute, label: 'Tarifs indicatifs' },
+                { route: 'guides' as PageRoute, label: 'Conseils & Engagements' },
                 { route: 'order' as PageRoute, label: 'Demande de prestation / devis' },
                 { route: 'tracking' as PageRoute, label: 'Suivi de demande' },
                 { route: 'faq' as PageRoute, label: 'FAQ & Témoignages' },
@@ -133,11 +135,11 @@ export function Footer({ onNavigate }: FooterProps) {
           <div className="flex items-center gap-5">
             <button
               type="button"
-              onClick={() => onNavigate('admin')}
+              onClick={() => onNavigate('login')}
               className="inline-flex items-center gap-1.5 hover:text-emerald-300 transition-colors"
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
-              Administration
+              Espace professionnel
             </button>
           </div>
         </div>

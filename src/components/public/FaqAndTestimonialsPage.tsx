@@ -32,21 +32,44 @@ export function FaqAndTestimonialsPage() {
     }
     setSubmitting(true);
     const tstId = generateDocId('tst');
-    try {
-      const payload: Record<string, unknown> = {
-        authorName: authorName.trim().slice(0, 100),
-        rating: Math.max(1, Math.min(5, Math.round(Number(rating) || 5))),
-        comment: comment.trim().slice(0, 800),
-        consentToPublish: true,
-        approved: false,
-        createdAt: serverTimestamp(),
-      };
-      if (authorRole.trim()) payload.authorRole = authorRole.trim().slice(0, 100);
-      if (serviceUsed.trim()) payload.serviceUsed = serviceUsed.trim().slice(0, 100);
+    const apiPayload: Record<string, unknown> = {
+      authorName: authorName.trim().slice(0, 100),
+      rating: Math.max(1, Math.min(5, Math.round(Number(rating) || 5))),
+      comment: comment.trim().slice(0, 800),
+      consentToPublish: true,
+      ...(authorRole.trim() ? { authorRole: authorRole.trim().slice(0, 100) } : {}),
+      ...(serviceUsed.trim() ? { serviceUsed: serviceUsed.trim().slice(0, 100) } : {}),
+    };
 
-      await setDoc(doc(db, 'testimonials', tstId), payload).catch((err) => {
-        handleFirestoreError(err, OperationType.CREATE, `testimonials/${tstId}`);
-      });
+    try {
+      let savedViaApi = false;
+      try {
+        const res = await fetch('/api/public/testimonials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(apiPayload),
+        });
+        if (res.ok) {
+          savedViaApi = true;
+        } else if (res.status >= 400 && res.status < 500) {
+          const data = await res.json().catch(() => ({}));
+          showToast(data.error || 'Veuillez vérifier les informations saisies.', 'error');
+          return;
+        }
+      } catch {
+        // Backend unreachable — fall back to Firestore
+      }
+
+      if (!savedViaApi) {
+        const payload: Record<string, unknown> = {
+          ...apiPayload,
+          approved: false,
+          createdAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'testimonials', tstId), payload).catch((err) => {
+          handleFirestoreError(err, OperationType.CREATE, `testimonials/${tstId}`);
+        });
+      }
 
       setSent(true);
       setAuthorName('');

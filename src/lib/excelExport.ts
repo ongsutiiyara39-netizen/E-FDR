@@ -9,6 +9,7 @@ import {
   EXPENSE_CATEGORY_LABELS,
   INVOICE_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  REVENUE_CATEGORY_LABELS,
 } from './constants';
 
 export function exportInvoicesToExcel(invoices: InvoiceItem[], filename = 'E-FDR-Factures.xlsx') {
@@ -16,6 +17,7 @@ export function exportInvoicesToExcel(invoices: InvoiceItem[], filename = 'E-FDR
     'Numéro': inv.invoiceNumber,
     'Date': inv.issueDate,
     'Origine': inv.sourceType === 'commande' ? `Commande (${inv.orderRef || ''})` : 'Manuelle',
+    'Catégorie recette': REVENUE_CATEGORY_LABELS[inv.revenueCategory || 'prestation'],
     'Client': inv.clientName,
     'Téléphone': inv.clientPhone || '',
     'Statut': INVOICE_STATUS_LABELS[inv.status],
@@ -45,6 +47,7 @@ export function exportCashJournalToExcel(
     entries.map((e) => ({
       'Date': e.date,
       'Origine / Client': e.origin,
+      'Catégorie recette': REVENUE_CATEGORY_LABELS[e.revenueCategory || 'prestation'],
       'Motif': e.motif,
       'Mode de paiement': PAYMENT_METHOD_LABELS[e.paymentMethod],
       'Référence facture': e.invoiceRef || '',
