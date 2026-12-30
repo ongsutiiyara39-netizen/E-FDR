@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AccountingPortal } from './components/accounting/AccountingPortal';
 import { AdminPortal } from './components/admin/AdminPortal';
+import { LoginPage } from './components/auth/LoginPage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Footer } from './components/common/Footer';
 import { Header } from './components/common/Header';
@@ -34,6 +35,7 @@ function readRouteFromHash(): PageRoute {
     'contact',
     'order',
     'tracking',
+    'login',
     'admin',
     'accounting',
   ];
@@ -67,7 +69,7 @@ function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const isPrivateWorkspace = route === 'accounting' || route === 'admin';
+  const isPrivateWorkspace = route === 'accounting' || route === 'admin' || route === 'login';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -92,6 +94,7 @@ function AppContent() {
           />
         )}
         {route === 'tracking' && <OrderTrackingPage initialRef={trackRef} />}
+        {route === 'login' && <LoginPage onNavigate={(r) => navigate(r)} />}
         {route === 'admin' && <AdminPortal onNavigate={(r) => navigate(r)} />}
         {route === 'accounting' && <AccountingPortal onNavigate={(r) => navigate(r)} />}
       </main>

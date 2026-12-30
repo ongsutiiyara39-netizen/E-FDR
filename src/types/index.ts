@@ -10,8 +10,32 @@ export type PageRoute =
   | 'contact'
   | 'order'
   | 'tracking'
+  | 'login'
   | 'admin'
   | 'accounting';
+
+export type AppUserRole = 'admin' | 'comptable';
+
+export interface AuthUser {
+  id: string;
+  phone: string;
+  displayName: string;
+  role: AppUserRole;
+  canAccessAccounting: boolean;
+  mustChangePassword?: boolean;
+  source?: 'env' | 'store';
+}
+
+export interface ManagedUserItem {
+  id: string;
+  phone: string;
+  displayName: string;
+  role: AppUserRole;
+  canAccessAccounting: boolean;
+  active: boolean;
+  source: 'env' | 'store';
+  createdAt?: string;
+}
 
 export type OrderStatus =
   | 'recue'

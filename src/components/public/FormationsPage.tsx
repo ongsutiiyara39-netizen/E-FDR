@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { Calendar, Clock, GraduationCap, X, CheckCircle2 } from 'lucide-react';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { apiPost } from '../../lib/apiClient';
 import type { FormationItem } from '../../types';
 
 export function FormationsPage() {
@@ -36,20 +35,27 @@ export function FormationsPage() {
 
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'training_registrations'), {
-        formationId: selected.id,
-        formationTitle: selected.title.slice(0, 160),
-        fullName: fullName.trim().slice(0, 120),
-        phone: phone.trim().slice(0, 40),
-        ...(email.trim() ? { email: email.trim().slice(0, 120) } : {}),
-        ...(message.trim() ? { message: message.trim().slice(0, 800) } : {}),
-        status: 'recue',
-        createdAt: serverTimestamp(),
-      });
+      await apiPost(
+        '/api/public/registrations',
+        {
+          formationId: selected.id,
+          formationTitle: selected.title.slice(0, 160),
+          fullName: fullName.trim().slice(0, 120),
+          phone: phone.trim().slice(0, 40),
+          ...(email.trim() ? { email: email.trim().slice(0, 120) } : {}),
+          ...(message.trim() ? { message: message.trim().slice(0, 800) } : {}),
+        },
+        { skipAuthClearOn401: true }
+      );
       setSuccess(true);
       showToast('Pré-inscription transmise avec succès.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'training_registrations');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer votre pré-inscription pour le moment.',
+        'error'
+      );
     } finally {
       setSubmitting(false);
     }

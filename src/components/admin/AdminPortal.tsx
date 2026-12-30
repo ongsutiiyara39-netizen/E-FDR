@@ -1,19 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  writeBatch,
-} from 'firebase/firestore';
-import {
   ClipboardList,
   GraduationCap,
   FileText,
@@ -23,7 +9,7 @@ import {
   Star,
   Settings,
   Users,
-  Lock,
+  UserCheck,
   LogOut,
   ArrowLeft,
   ShieldAlert,
@@ -34,10 +20,13 @@ import {
   Check,
   X,
   MessageCircle,
+  KeyRound,
+  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
+import { apiDelete, apiFetch, apiPatch, apiPost, apiPut } from '../../lib/apiClient';
 import {
   formatFCFA,
   formatTimestampFR,
@@ -47,19 +36,13 @@ import {
   QUOTE_STATUS_LABELS,
   REGISTRATION_STATUS_LABELS,
   SERVICE_CATEGORIES,
-  STAFF_ROLE_LABELS,
-  todayISO,
 } from '../../lib/constants';
-import {
-  db,
-  generateSequentialNumber,
-  handleFirestoreError,
-  logAuditEvent,
-  OperationType,
-} from '../../lib/firebase';
 import { generateQuotePDF } from '../../lib/pdfExport';
 import type {
+  AppUserRole,
+  ClientRecord,
   ContactMessage,
+  ManagedUserItem,
   OrderRequest,
   OrderStatus,
   PageRoute,
@@ -67,11 +50,11 @@ import type {
   QuoteStatus,
   RegistrationStatus,
   SiteSettings,
-  StaffRoleItem,
-  StaffRoleType,
   TestimonialItem,
   TrainingRegistration,
 } from '../../types';
+import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { LoginPage } from '../auth/LoginPage';
 import {
   OrderStatusBadge,
   QuoteStatusBadge,
@@ -79,7 +62,9 @@ import {
 } from '../common/StatusBadge';
 
 type AdminTab =
+  | 'dashboard'
   | 'orders'
+  | 'clients'
   | 'quotes'
   | 'registrations'
   | 'services'
@@ -87,11 +72,10 @@ type AdminTab =
   | 'testimonials'
   | 'messages'
   | 'settings'
-  | 'roles';
+  | 'users';
 
 export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => void }) {
-  const { user, authReady, isStaff, isAccountant, staffRole, authError, signInWithGoogle, logout } =
-    useAuth();
+  const { user, authReady, isAdmin, isAccountingAuthorized, logout } = useAuth();
   const {
     siteSettings,
     services,
@@ -103,15 +87,17 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   } = usePublicData();
   const { showToast } = useToast();
 
-  const [tab, setTab] = useState<AdminTab>('orders');
+  const [tab, setTab] = useState<AdminTab>('dashboard');
   const [loading, setLoading] = useState(false);
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
 
   const [orders, setOrders] = useState<OrderRequest[]>([]);
+  const [clients, setClients] = useState<ClientRecord[]>([]);
   const [quotes, setQuotes] = useState<QuoteItem[]>([]);
   const [registrations, setRegistrations] = useState<TrainingRegistration[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
   const [allTestimonials, setAllTestimonials] = useState<TestimonialItem[]>([]);
-  const [staffList, setStaffList] = useState<StaffRoleItem[]>([]);
+  const [usersList, setUsersList] = useState<ManagedUserItem[]>([]);
 
   // Order detail modal
   const [activeOrder, setActiveOrder] = useState<OrderRequest | null>(null);
@@ -128,6 +114,14 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   const [qQty, setQQty] = useState(1);
   const [qUnitPrice, setQUnitPrice] = useState(0);
   const [qNotes, setQNotes] = useState('');
+
+  // Client creation
+  const [cliName, setCliName] = useState('');
+  const [cliPhone, setCliPhone] = useState('');
+  const [cliEmail, setCliEmail] = useState('');
+  const [cliCompany, setCliCompany] = useState('');
+  const [cliAddress, setCliAddress] = useState('');
+  const [cliNotes, setCliNotes] = useState('');
 
   // Service creation
   const [newSrvTitle, setNewSrvTitle] = useState('');
@@ -150,75 +144,68 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   // Site settings form
   const [settingsForm, setSettingsForm] = useState<SiteSettings>(siteSettings);
 
-  // Staff role form (accountant/super_admin only)
-  const [staffEmail, setStaffEmail] = useState('');
-  const [staffName, setStaffName] = useState('');
-  const [staffNewRole, setStaffNewRole] = useState<StaffRoleType>('responsable_prestations');
+  // User account creation (owner / accounting-authorized only)
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserPhone, setNewUserPhone] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<AppUserRole>('admin');
+  const [newUserAccounting, setNewUserAccounting] = useState(false);
 
   useEffect(() => {
     setSettingsForm(siteSettings);
   }, [siteSettings]);
 
   const loadAdminData = useCallback(async () => {
-    if (!isStaff) return;
+    if (!isAdmin) return;
     setLoading(true);
     try {
-      const promises: Promise<void>[] = [
-        getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))).then((s) =>
-          setOrders(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrderRequest, 'id'>) })))
-        ),
-        getDocs(query(collection(db, 'quotes'), orderBy('createdAt', 'desc'), limit(100))).then((s) =>
-          setQuotes(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<QuoteItem, 'id'>) })))
-        ),
-        getDocs(
-          query(collection(db, 'training_registrations'), orderBy('createdAt', 'desc'), limit(100))
-        ).then((s) =>
-          setRegistrations(
-            s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TrainingRegistration, 'id'>) }))
-          )
-        ),
-        getDocs(
-          query(collection(db, 'contact_messages'), orderBy('createdAt', 'desc'), limit(100))
-        ).then((s) =>
-          setMessages(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) })))
-        ),
-        getDocs(query(collection(db, 'testimonials'), orderBy('createdAt', 'desc'), limit(100))).then(
-          (s) =>
-            setAllTestimonials(
-              s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TestimonialItem, 'id'>) }))
-            )
-        ),
-      ];
-      if (isAccountant) {
-        promises.push(
-          getDocs(query(collection(db, 'staff_roles'), limit(50))).then((s) =>
-            setStaffList(
-              s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StaffRoleItem, 'id'>) }))
-            )
-          )
-        );
+      const overview = await apiFetch<{
+        orders: OrderRequest[];
+        quotes: QuoteItem[];
+        registrations: TrainingRegistration[];
+        messages: ContactMessage[];
+        testimonials: TestimonialItem[];
+        clients: ClientRecord[];
+      }>('/api/admin/overview');
+
+      setOrders(overview.orders || []);
+      setQuotes(overview.quotes || []);
+      setRegistrations(overview.registrations || []);
+      setMessages(overview.messages || []);
+      setAllTestimonials(overview.testimonials || []);
+      setClients(overview.clients || []);
+
+      if (isAccountingAuthorized) {
+        const usersRes = await apiFetch<{ users: ManagedUserItem[] }>('/api/admin/users');
+        setUsersList(usersRes.users || []);
       }
-      await Promise.all(promises);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'admin_portal');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger les données d’administration.',
+        'error'
+      );
     } finally {
       setLoading(false);
     }
-  }, [isStaff, isAccountant]);
+  }, [isAdmin, isAccountingAuthorized, showToast]);
 
   useEffect(() => {
-    if (authReady && isStaff) {
+    if (authReady && isAdmin) {
       loadAdminData();
     }
-  }, [authReady, isStaff, loadAdminData]);
+  }, [authReady, isAdmin, loadAdminData]);
 
   const handleSeed = async () => {
     try {
       await seedInitialCatalog();
-      await logAuditEvent('INITIALISATION_CATALOGUE', 'catalog', 'Chargement du catalogue initial (Section 17)');
-      showToast('Catalogue initial enregistré dans Firestore.');
+      showToast('Catalogue initial enregistré.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'catalog_seed');
+      showToast(
+        err instanceof Error ? err.message : 'Erreur lors de l’initialisation.',
+        'error'
+      );
     }
   };
 
@@ -226,30 +213,47 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     e.preventDefault();
     if (!activeOrder) return;
     try {
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'orders', activeOrder.id), {
+      await apiPatch(`/api/admin/orders/${activeOrder.id}`, {
         status: orderStatus,
         publicNote: orderPublicNote.trim().slice(0, 500),
         internalNote: orderInternalNote.trim().slice(0, 1000),
-        updatedAt: serverTimestamp(),
       });
-      batch.update(doc(db, 'order_tracking', activeOrder.refCode), {
-        status: orderStatus,
-        publicNote: orderPublicNote.trim().slice(0, 500),
-        updatedAt: serverTimestamp(),
-      });
-      await batch.commit();
-      await logAuditEvent(
-        'MAJ_STATUT_COMMANDE',
-        'order',
-        `${activeOrder.refCode} → ${ORDER_STATUS_LABELS[orderStatus]}`,
-        activeOrder.id
-      );
       showToast('Statut de la demande mis à jour.');
       setActiveOrder(null);
       await loadAdminData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${activeOrder.id}`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de mettre à jour la demande.',
+        'error'
+      );
+    }
+  };
+
+  const handleAddClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cliName.trim() || !cliPhone.trim()) return;
+    try {
+      await apiPost('/api/admin/clients', {
+        name: cliName.trim(),
+        phone: cliPhone.trim(),
+        email: cliEmail.trim(),
+        company: cliCompany.trim(),
+        address: cliAddress.trim(),
+        notes: cliNotes.trim(),
+      });
+      setCliName('');
+      setCliPhone('');
+      setCliEmail('');
+      setCliCompany('');
+      setCliAddress('');
+      setCliNotes('');
+      await loadAdminData();
+      showToast('Client ajouté.');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’ajouter le client.',
+        'error'
+      );
     }
   };
 
@@ -257,29 +261,23 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     e.preventDefault();
     if (!qClientName.trim() || !qDesignation.trim()) return;
     try {
-      const quoteNumber = await generateSequentialNumber('quotes', 'DEV');
       const qty = Math.max(1, Number(qQty) || 1);
       const unit = Math.max(0, Number(qUnitPrice) || 0);
-      const total = qty * unit;
-      await addDoc(collection(db, 'quotes'), {
-        quoteNumber,
-        ...(qOrderRef ? { orderRef: qOrderRef } : {}),
-        clientName: qClientName.trim().slice(0, 140),
-        ...(qClientPhone ? { clientPhone: qClientPhone.trim().slice(0, 40) } : {}),
-        issueDate: todayISO(),
-        validityDays: 15,
-        discount: 0,
-        subtotal: total,
-        total,
-        ...(qNotes ? { notes: qNotes.trim().slice(0, 1000) } : {}),
-        status: 'envoye',
-        linesCount: 1,
-        lines: [{ designation: qDesignation.trim(), quantity: qty, unitPrice: unit, discount: 0, total }],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await apiPost<{ quote: QuoteItem }>('/api/admin/quotes', {
+        clientName: qClientName.trim(),
+        clientPhone: qClientPhone.trim(),
+        orderRef: qOrderRef.trim(),
+        notes: qNotes.trim(),
+        lines: [
+          {
+            designation: qDesignation.trim(),
+            quantity: qty,
+            unitPrice: unit,
+            discount: 0,
+          },
+        ],
       });
-      await logAuditEvent('DEVIS_CREE', 'quote', `${quoteNumber} — ${qClientName.trim()} (${formatFCFA(total)})`);
-      showToast(`Devis ${quoteNumber} créé.`);
+      showToast(`Devis ${res.quote.quoteNumber} créé.`);
       setQuoteModalOpen(false);
       setQClientName('');
       setQClientPhone('');
@@ -290,7 +288,10 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
       setQNotes('');
       await loadAdminData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'quotes');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de créer le devis.',
+        'error'
+      );
     }
   };
 
@@ -298,18 +299,12 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     e.preventDefault();
     if (!newSrvTitle.trim() || !newSrvPrice.trim()) return;
     try {
-      const id = `srv_${Date.now()}`;
-      await setDoc(doc(db, 'services', id), {
-        title: newSrvTitle.trim().slice(0, 140),
+      await apiPost('/api/admin/services', {
+        title: newSrvTitle.trim(),
         category: newSrvCat,
-        priceLabel: newSrvPrice.trim().slice(0, 80),
-        unit: newSrvUnit.trim().slice(0, 60),
-        precision: newSrvPrecision.trim().slice(0, 250),
-        isIndicative: true,
-        onQuote: newSrvPrice.toLowerCase().includes('devis'),
-        active: true,
-        sortOrder: services.length + 1,
-        updatedAt: serverTimestamp(),
+        priceLabel: newSrvPrice.trim(),
+        unit: newSrvUnit.trim(),
+        precision: newSrvPrecision.trim(),
       });
       setNewSrvTitle('');
       setNewSrvPrice('');
@@ -318,17 +313,23 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
       await refreshPublicData();
       showToast('Service ajouté au catalogue.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'services');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’ajouter le service.',
+        'error'
+      );
     }
   };
 
   const handleToggleService = async (srvId: string, active: boolean) => {
     try {
-      await updateDoc(doc(db, 'services', srvId), { active: !active, updatedAt: serverTimestamp() });
+      await apiPatch(`/api/admin/services/${srvId}`, { active: !active });
       await refreshPublicData();
       showToast(active ? 'Service désactivé.' : 'Service activé.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `services/${srvId}`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de modifier le service.',
+        'error'
+      );
     }
   };
 
@@ -336,14 +337,11 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     e.preventDefault();
     if (!newsTitle.trim() || !newsSummary.trim()) return;
     try {
-      await setDoc(doc(db, 'news', `nws_${Date.now()}`), {
-        title: newsTitle.trim().slice(0, 160),
+      await apiPost('/api/admin/news', {
+        title: newsTitle.trim(),
         kind: newsKind,
-        summary: newsSummary.trim().slice(0, 400),
-        content: newsContent.trim().slice(0, 2500),
-        publishedDate: todayISO(),
-        active: true,
-        createdAt: serverTimestamp(),
+        summary: newsSummary.trim(),
+        content: newsContent.trim(),
       });
       setNewsTitle('');
       setNewsSummary('');
@@ -351,7 +349,10 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
       await refreshPublicData();
       showToast('Actualité publiée.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'news');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de publier l’actualité.',
+        'error'
+      );
     }
   };
 
@@ -359,14 +360,11 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     e.preventDefault();
     if (!projTitle.trim() || !projSummary.trim()) return;
     try {
-      await setDoc(doc(db, 'projects', `prj_${Date.now()}`), {
-        title: projTitle.trim().slice(0, 140),
+      await apiPost('/api/admin/projects', {
+        title: projTitle.trim(),
         category: projCat,
-        summary: projSummary.trim().slice(0, 600),
-        deliverables: projDeliv.trim().slice(0, 200),
-        clientAuthorized: true,
-        year: String(new Date().getFullYear()),
-        createdAt: serverTimestamp(),
+        summary: projSummary.trim(),
+        deliverables: projDeliv.trim(),
       });
       setProjTitle('');
       setProjSummary('');
@@ -374,58 +372,69 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
       await refreshPublicData();
       showToast('Réalisation ajoutée.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'projects');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’ajouter la réalisation.',
+        'error'
+      );
     }
   };
 
   const handleSaveSiteSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await setDoc(
-        doc(db, 'site_settings', 'public'),
-        {
-          officialName: settingsForm.officialName.trim().slice(0, 120),
-          commercialName: settingsForm.commercialName.trim().slice(0, 120),
-          slogan: settingsForm.slogan.trim().slice(0, 200),
-          phone: settingsForm.phone.trim().slice(0, 40),
-          whatsapp: (settingsForm.whatsapp || settingsForm.phone).trim().slice(0, 40),
-          email: settingsForm.email.trim().slice(0, 120),
-          address: (settingsForm.address || '').trim().slice(0, 250),
-          city: (settingsForm.city || '').trim().slice(0, 100),
-          hours: (settingsForm.hours || '').trim().slice(0, 200),
-          aboutMission: (settingsForm.aboutMission || '').trim().slice(0, 1500),
-          aboutVision: (settingsForm.aboutVision || '').trim().slice(0, 1500),
-          aboutCommitment: (settingsForm.aboutCommitment || '').trim().slice(0, 1500),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      await apiPut('/api/admin/site-settings', settingsForm);
       await refreshPublicData();
       showToast('Paramètres du site mis à jour.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'site_settings/public');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer les paramètres.',
+        'error'
+      );
     }
   };
 
-  const handleAddStaff = async (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAccountant || !staffEmail.trim()) return;
-    const cleanEmail = staffEmail.trim().toLowerCase();
+    if (!isAccountingAuthorized) return;
     try {
-      await setDoc(doc(db, 'staff_roles', cleanEmail), {
-        email: cleanEmail,
-        displayName: staffName.trim().slice(0, 120),
-        role: staffNewRole,
-        active: true,
-        updatedAt: serverTimestamp(),
+      await apiPost('/api/admin/users', {
+        displayName: newUserName.trim(),
+        phone: newUserPhone.trim(),
+        password: newUserPassword,
+        role: newUserRole,
+        canAccessAccounting: newUserRole === 'comptable' ? true : newUserAccounting,
       });
-      await logAuditEvent('ROLE_STAFF_AJOUTE', 'staff_role', `${cleanEmail} → ${STAFF_ROLE_LABELS[staffNewRole]}`);
-      setStaffEmail('');
-      setStaffName('');
+      setNewUserName('');
+      setNewUserPhone('');
+      setNewUserPassword('');
+      setNewUserRole('admin');
+      setNewUserAccounting(false);
       await loadAdminData();
-      showToast('Responsable ajouté (sans accès comptable).');
+      showToast('Compte utilisateur créé.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `staff_roles/${cleanEmail}`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de créer ce compte.',
+        'error'
+      );
+    }
+  };
+
+  const handleToggleAccountingAccess = async (u: ManagedUserItem) => {
+    try {
+      await apiPatch(`/api/admin/users/${u.id}/accounting-access`, {
+        canAccessAccounting: !u.canAccessAccounting,
+      });
+      await loadAdminData();
+      showToast(
+        !u.canAccessAccounting
+          ? 'Accès comptable accordé explicitement.'
+          : 'Accès comptable retiré.'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de modifier ce droit.',
+        'error'
+      );
     }
   };
 
@@ -438,55 +447,24 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   }
 
   if (!user) {
-    return (
-      <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-slate-50">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 space-y-6 text-center">
-          <div className="w-12 h-12 rounded-xl bg-efdr-navy text-white flex items-center justify-center mx-auto">
-            <Lock className="w-6 h-6" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="font-display text-2xl font-bold text-efdr-navy">Administration</h1>
-            <p className="text-sm text-slate-600">
-              Connectez-vous avec votre compte Google habilité. L’accès aux contenus et demandes est séparé des droits comptables.
-            </p>
-          </div>
-          {authError && (
-            <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 text-xs text-rose-800">
-              {authError}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            className="w-full py-3 rounded-lg bg-efdr-navy text-white text-sm font-semibold hover:bg-slate-800"
-          >
-            Se connecter avec Google
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Retour au site public
-          </button>
-        </div>
-      </div>
-    );
+    return <LoginPage onNavigate={onNavigate} intendedRoute="admin" />;
   }
 
-  if (!isStaff) {
+  if (!isAdmin) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center px-4 py-16 bg-slate-50">
         <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-8 space-y-5 text-center">
           <ShieldAlert className="w-12 h-12 text-rose-600 mx-auto" />
-          <h1 className="font-display text-xl font-bold text-rose-900">Compte non habilité</h1>
+          <h1 className="font-display text-xl font-bold text-rose-900">Accès refusé</h1>
           <p className="text-sm text-slate-600">
-            Le compte <strong>{user.email}</strong> ne dispose d’aucun rôle d’administration actif.
+            Le compte <strong>{user.phone}</strong> ne dispose pas des droits d’administration.
           </p>
           <button
             type="button"
-            onClick={() => logout()}
+            onClick={async () => {
+              await logout();
+              onNavigate('login');
+            }}
             className="w-full py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold"
           >
             Changer de compte
@@ -497,7 +475,9 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
   }
 
   const tabs: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
     { id: 'orders', label: 'Demandes & commandes', icon: ClipboardList },
+    { id: 'clients', label: 'Clients', icon: UserCheck },
     { id: 'quotes', label: 'Devis', icon: FileText },
     { id: 'registrations', label: 'Inscriptions', icon: GraduationCap },
     { id: 'services', label: 'Services & tarifs', icon: Layers },
@@ -505,11 +485,19 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
     { id: 'testimonials', label: 'Modération avis', icon: Star },
     { id: 'messages', label: 'Messages', icon: MessageSquare },
     { id: 'settings', label: 'Paramètres site', icon: Settings },
-    ...(isAccountant ? [{ id: 'roles' as AdminTab, label: 'Rôles équipe', icon: Users }] : []),
+    ...(isAccountingAuthorized
+      ? [{ id: 'users' as AdminTab, label: 'Comptes & droits', icon: Users }]
+      : []),
   ];
 
+  const pendingOrdersCount = orders.filter(
+    (o) => o.status === 'recue' || o.status === 'a_preciser' || o.status === 'en_attente_validation'
+  ).length;
+  const unreadMessagesCount = messages.filter((m) => m.status === 'nouveau').length;
+  const pendingReviewsCount = allTestimonials.filter((t) => !t.approved).length;
+
   return (
-    <div className="min-h-[85vh] bg-slate-50 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
       <aside className="lg:w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col justify-between">
         <div className="p-5 space-y-6">
           <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
@@ -522,7 +510,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
             <div className="min-w-0">
               <p className="font-display text-sm font-bold text-efdr-navy truncate">Administration</p>
               <p className="text-[11px] text-slate-500 truncate">
-                {staffRole ? STAFF_ROLE_LABELS[staffRole] : 'Staff'}
+                {user.displayName} · {user.role === 'comptable' ? 'Comptable' : 'Admin'}
               </p>
             </div>
           </div>
@@ -549,7 +537,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
         </div>
 
         <div className="p-5 border-t border-slate-100 space-y-2">
-          {isAccountant && (
+          {isAccountingAuthorized && (
             <button
               type="button"
               onClick={() => onNavigate('accounting')}
@@ -560,6 +548,14 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
           )}
           <button
             type="button"
+            onClick={() => setPwdModalOpen(true)}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-50"
+          >
+            <KeyRound className="w-4 h-4" />
+            Changer le mot de passe
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('home')}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-50"
           >
@@ -568,7 +564,10 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
           </button>
           <button
             type="button"
-            onClick={() => logout()}
+            onClick={async () => {
+              await logout();
+              onNavigate('login');
+            }}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
           >
             <LogOut className="w-4 h-4" />
@@ -579,9 +578,15 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
 
       <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <h1 className="font-display text-2xl font-bold text-efdr-navy">
-            {tabs.find((t) => t.id === tab)?.label}
-          </h1>
+          <div>
+            <h1 className="font-display text-2xl font-bold text-efdr-navy">
+              {tabs.find((t) => t.id === tab)?.label}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Connecté avec {user.phone}
+              {!isAccountingAuthorized && ' · Données comptables strictement isolées'}
+            </p>
+          </div>
           <div className="flex items-center gap-2">
             {!isFromDatabase && (
               <button
@@ -590,7 +595,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-efdr-green-600 text-white text-xs font-semibold hover:bg-efdr-green-700"
               >
                 <Database className="w-4 h-4" />
-                Initialiser le catalogue en base
+                Initialiser le catalogue
               </button>
             )}
             <button
@@ -603,6 +608,67 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
             </button>
           </div>
         </div>
+
+        {/* DASHBOARD OVERVIEW */}
+        {tab === 'dashboard' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white border border-slate-200 rounded-xl p-5">
+                <p className="text-xs font-semibold text-slate-500">Commandes en attente</p>
+                <p className="font-display text-3xl font-bold text-efdr-navy mt-1 tabular-nums">
+                  {pendingOrdersCount}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">{orders.length} au total</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-5">
+                <p className="text-xs font-semibold text-slate-500">Clients enregistrés</p>
+                <p className="font-display text-3xl font-bold text-efdr-blue-700 mt-1 tabular-nums">
+                  {clients.length}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">{quotes.length} devis créés</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-5">
+                <p className="text-xs font-semibold text-slate-500">Pré-inscriptions formations</p>
+                <p className="font-display text-3xl font-bold text-efdr-green-700 mt-1 tabular-nums">
+                  {registrations.length}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">{services.filter((s) => s.active).length} services actifs</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-5">
+                <p className="text-xs font-semibold text-slate-500">Messages non traités</p>
+                <p className="font-display text-3xl font-bold text-amber-700 mt-1 tabular-nums">
+                  {unreadMessagesCount}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">{pendingReviewsCount} avis à modérer</p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <h2 className="font-display text-sm font-bold text-efdr-navy">
+                Dernières demandes reçues
+              </h2>
+              {orders.length === 0 ? (
+                <p className="text-sm text-slate-500">Aucune demande client enregistrée.</p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {orders.slice(0, 5).map((ord) => (
+                    <div key={ord.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-efdr-navy">
+                          {ord.refCode} — {ord.clientName}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {ord.serviceTitle || ord.category} · {ord.clientPhone}
+                        </p>
+                      </div>
+                      <OrderStatusBadge status={ord.status} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* ORDERS */}
         {tab === 'orders' && (
@@ -676,6 +742,55 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
           </div>
         )}
 
+        {/* CLIENTS */}
+        {tab === 'clients' && (
+          <div className="space-y-6">
+            <form onSubmit={handleAddClient} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <h2 className="font-display text-sm font-bold text-efdr-navy">Ajouter un client</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <input required placeholder="Nom complet *" value={cliName} onChange={(e) => setCliName(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input required placeholder="Téléphone *" value={cliPhone} onChange={(e) => setCliPhone(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input type="email" placeholder="E-mail (optionnel)" value={cliEmail} onChange={(e) => setCliEmail(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input placeholder="Entreprise / Structure" value={cliCompany} onChange={(e) => setCliCompany(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input placeholder="Adresse" value={cliAddress} onChange={(e) => setCliAddress(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input placeholder="Notes" value={cliNotes} onChange={(e) => setCliNotes(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-efdr-green-600 text-white text-xs font-semibold">
+                Enregistrer le client
+              </button>
+            </form>
+
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              {clients.length === 0 ? (
+                <p className="p-8 text-sm text-slate-500">Aucun client enregistré dans le répertoire.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="py-3 px-4">Client</th>
+                        <th className="py-3 px-4">Téléphone</th>
+                        <th className="py-3 px-4">E-mail</th>
+                        <th className="py-3 px-4">Structure</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {clients.map((c) => (
+                        <tr key={c.id}>
+                          <td className="py-3 px-4 font-medium text-slate-900">{c.name}</td>
+                          <td className="py-3 px-4 tabular-nums text-xs">{c.phone}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600">{c.email || '—'}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600">{c.company || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* QUOTES */}
         {tab === 'quotes' && (
           <div className="space-y-4">
@@ -718,9 +833,8 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                               <select
                                 value={q.status}
                                 onChange={async (e) => {
-                                  await updateDoc(doc(db, 'quotes', q.id), {
+                                  await apiPatch(`/api/admin/quotes/${q.id}`, {
                                     status: e.target.value as QuoteStatus,
-                                    updatedAt: serverTimestamp(),
                                   });
                                   await loadAdminData();
                                 }}
@@ -783,9 +897,8 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                             <select
                               value={r.status}
                               onChange={async (e) => {
-                                await updateDoc(doc(db, 'training_registrations', r.id), {
+                                await apiPatch(`/api/admin/registrations/${r.id}`, {
                                   status: e.target.value as RegistrationStatus,
-                                  updatedAt: serverTimestamp(),
                                 });
                                 await loadAdminData();
                               }}
@@ -889,18 +1002,16 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                       <p className="text-sm font-semibold text-efdr-navy">{n.title}</p>
                       <p className="text-xs text-slate-500">{n.publishedDate}</p>
                     </div>
-                    {isFromDatabase && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteDoc(doc(db, 'news', n.id));
-                          await refreshPublicData();
-                        }}
-                        className="text-rose-500 hover:bg-rose-50 p-1.5 rounded"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await apiDelete(`/api/admin/news/${n.id}`);
+                        await refreshPublicData();
+                      }}
+                      className="text-rose-500 hover:bg-rose-50 p-1.5 rounded"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -924,18 +1035,16 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                       <p className="text-sm font-semibold text-efdr-navy">{p.title}</p>
                       <p className="text-xs text-slate-500">{p.category}</p>
                     </div>
-                    {isFromDatabase && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteDoc(doc(db, 'projects', p.id));
-                          await refreshPublicData();
-                        }}
-                        className="text-rose-500 hover:bg-rose-50 p-1.5 rounded"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await apiDelete(`/api/admin/projects/${p.id}`);
+                        await refreshPublicData();
+                      }}
+                      className="text-rose-500 hover:bg-rose-50 p-1.5 rounded"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -964,7 +1073,9 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                     <button
                       type="button"
                       onClick={async () => {
-                        await updateDoc(doc(db, 'testimonials', t.id), { approved: !t.approved });
+                        await apiPatch(`/api/admin/testimonials/${t.id}`, {
+                          approved: !t.approved,
+                        });
                         await loadAdminData();
                         await refreshPublicData();
                       }}
@@ -976,7 +1087,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                     <button
                       type="button"
                       onClick={async () => {
-                        await deleteDoc(doc(db, 'testimonials', t.id));
+                        await apiDelete(`/api/admin/testimonials/${t.id}`);
                         await loadAdminData();
                         await refreshPublicData();
                       }}
@@ -1014,7 +1125,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                     <select
                       value={m.status}
                       onChange={async (e) => {
-                        await updateDoc(doc(db, 'contact_messages', m.id), {
+                        await apiPatch(`/api/admin/messages/${m.id}`, {
                           status: e.target.value as 'nouveau' | 'traite' | 'archive',
                         });
                         await loadAdminData();
@@ -1058,7 +1169,7 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
                 <input value={settingsForm.email} onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Adresse physique (après confirmation)</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Adresse physique</label>
                 <input value={settingsForm.address || ''} onChange={(e) => setSettingsForm({ ...settingsForm, address: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </div>
               <div className="sm:col-span-2">
@@ -1072,48 +1183,91 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
           </form>
         )}
 
-        {/* STAFF ROLES */}
-        {tab === 'roles' && isAccountant && (
+        {/* USERS & ACCOUNTING PERMISSIONS (Strictly owner / accounting-authorized) */}
+        {tab === 'users' && isAccountingAuthorized && (
           <div className="space-y-6 max-w-3xl">
-            <form onSubmit={handleAddStaff} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <form onSubmit={handleCreateUser} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
               <h2 className="font-display text-sm font-bold text-efdr-navy">
-                Autoriser un responsable d’administration (sans droit comptable)
+                Créer un compte professionnel (téléphone + mot de passe)
               </h2>
               <p className="text-xs text-slate-500">
-                Les membres ajoutés ici peuvent gérer le site, les formations ou les commandes selon leur rôle, mais n’ont JAMAIS accès aux factures ni à la caisse.
+                Un compte <strong>Administrateur</strong> ne reçoit pas automatiquement l’accès
+                comptable : vous devez cocher l’autorisation explicite si nécessaire.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <input required type="email" placeholder="adresse@gmail.com" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <input placeholder="Nom complet" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <select value={staffNewRole} onChange={(e) => setStaffNewRole(e.target.value as StaffRoleType)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
-                  {(Object.keys(STAFF_ROLE_LABELS) as StaffRoleType[]).map((r) => (
-                    <option key={r} value={r}>{STAFF_ROLE_LABELS[r]}</option>
-                  ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input required placeholder="Nom complet" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input required type="tel" placeholder="Numéro de téléphone" value={newUserPhone} onChange={(e) => setNewUserPhone(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input required type="password" minLength={8} placeholder="Mot de passe initial (min. 8 car.)" value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <select value={newUserRole} onChange={(e) => setNewUserRole(e.target.value as AppUserRole)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                  <option value="admin">Profil Administrateur</option>
+                  <option value="comptable">Profil Comptable</option>
                 </select>
               </div>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-efdr-navy text-white text-xs font-semibold">
-                Autoriser ce compte
-              </button>
+              {newUserRole === 'admin' && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newUserAccounting}
+                    onChange={(e) => setNewUserAccounting(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Accorder explicitement les droits comptables à cet administrateur
+                </label>
+              )}
+              <div>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-efdr-navy text-white text-xs font-semibold">
+                  Créer le compte
+                </button>
+              </div>
             </form>
 
             <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-              {staffList.map((st) => (
-                <div key={st.id} className="p-4 flex items-center justify-between gap-4">
+              {usersList.map((u) => (
+                <div key={u.id} className="p-4 flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <p className="text-sm font-semibold text-efdr-navy">{st.displayName || st.email}</p>
-                    <p className="text-xs text-slate-500">{st.email} · {STAFF_ROLE_LABELS[st.role]}</p>
+                    <p className="text-sm font-semibold text-efdr-navy">{u.displayName}</p>
+                    <p className="text-xs text-slate-500">
+                      {u.phone} · {u.role === 'comptable' ? 'Comptable' : 'Administrateur'}
+                      {' · '}
+                      {u.canAccessAccounting ? 'Accès comptable autorisé' : 'Sans accès comptable'}
+                      {u.source === 'env' ? ' · Configuré via serveur' : ''}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteDoc(doc(db, 'staff_roles', st.id));
-                      await loadAdminData();
-                      showToast('Accès retiré.');
-                    }}
-                    className="text-xs text-rose-600 hover:underline"
-                  >
-                    Révoquer
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {u.role === 'admin' && u.source === 'store' && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAccountingAccess(u)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                          u.canAccessAccounting
+                            ? 'border-amber-300 bg-amber-50 text-amber-800'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {u.canAccessAccounting ? 'Retirer accès comptable' : 'Autoriser comptabilité'}
+                      </button>
+                    )}
+                    {u.source === 'store' && u.id !== user.id && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await apiDelete(`/api/admin/users/${u.id}`);
+                            await loadAdminData();
+                            showToast('Compte supprimé.');
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error ? err.message : 'Suppression impossible.',
+                              'error'
+                            );
+                          }
+                        }}
+                        className="text-xs text-rose-600 hover:underline px-2"
+                      >
+                        Supprimer
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1204,6 +1358,12 @@ export function AdminPortal({ onNavigate }: { onNavigate: (route: PageRoute) => 
           </form>
         </div>
       )}
+
+      <ChangePasswordModal
+        open={pwdModalOpen}
+        onClose={() => setPwdModalOpen(false)}
+        onSuccess={() => onNavigate('login')}
+      />
     </div>
   );
 }

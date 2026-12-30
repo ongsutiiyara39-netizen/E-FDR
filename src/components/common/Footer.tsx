@@ -133,19 +133,11 @@ export function Footer({ onNavigate }: FooterProps) {
           <div className="flex items-center gap-5">
             <button
               type="button"
-              onClick={() => onNavigate('admin')}
-              className="hover:text-slate-200 transition-colors"
-            >
-              Administration
-            </button>
-            <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('accounting')}
+              onClick={() => onNavigate('login')}
               className="inline-flex items-center gap-1.5 hover:text-emerald-300 transition-colors"
             >
               <Lock className="w-3.5 h-3.5" />
-              Accès privé
+              Espace professionnel
             </button>
           </div>
         </div>

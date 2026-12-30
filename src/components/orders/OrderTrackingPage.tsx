@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
 import { Search, MessageCircle, AlertCircle } from 'lucide-react';
 import { OrderStatusBadge } from '../common/StatusBadge';
+import { ApiError, apiFetch } from '../../lib/apiClient';
 import {
   formatTimestampFR,
   getWhatsAppUrl,
   ORDER_STATUS_LABELS,
 } from '../../lib/constants';
-import { db, isValidFirestoreId } from '../../lib/firebase';
+import { isValidId } from '../../lib/firebase';
 import type { OrderStatus, OrderTracking } from '../../types';
 
 const STATUS_FLOW: OrderStatus[] = [
@@ -29,7 +29,7 @@ export function OrderTrackingPage({ initialRef }: { initialRef?: string }) {
   const performLookup = async (code: string) => {
     const cleaned = code.trim().toUpperCase();
     if (!cleaned) return;
-    if (!isValidFirestoreId(cleaned)) {
+    if (!isValidId(cleaned)) {
       setError('Format de référence invalide (ex. EFDR-2026-AB12CD).');
       setResult(null);
       return;
@@ -39,14 +39,17 @@ export function OrderTrackingPage({ initialRef }: { initialRef?: string }) {
     setError(null);
     setResult(null);
     try {
-      const snap = await getDoc(doc(db, 'order_tracking', cleaned));
-      if (!snap.exists()) {
+      const data = await apiFetch<OrderTracking>(
+        `/api/public/tracking/${encodeURIComponent(cleaned)}`,
+        { skipAuthClearOn401: true }
+      );
+      setResult(data);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
         setError(`Aucune demande trouvée pour la référence « ${cleaned} ».`);
       } else {
-        setResult(snap.data() as OrderTracking);
+        setError('Impossible de vérifier cette référence pour le moment.');
       }
-    } catch {
-      setError('Impossible de vérifier cette référence pour le moment.');
     } finally {
       setLoading(false);
     }

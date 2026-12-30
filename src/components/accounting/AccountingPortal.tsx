@@ -1,16 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-} from 'firebase/firestore';
-import {
   LayoutDashboard,
   FileText,
   Wallet,
@@ -19,24 +8,19 @@ import {
   ShieldAlert,
   Settings,
   LogOut,
-  Lock,
   History,
   ArrowLeft,
+  KeyRound,
+  Download,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
+import { apiFetch, apiPut, getAuthToken } from '../../lib/apiClient';
 import {
   formatTimestampFR,
   OFFICIAL_CENTER,
 } from '../../lib/constants';
-import {
-  ACCOUNTANT_EMAIL,
-  db,
-  handleFirestoreError,
-  logAuditEvent,
-  OperationType,
-} from '../../lib/firebase';
 import type {
   AccountingSettings,
   AuditLogItem,
@@ -47,6 +31,8 @@ import type {
   OrderRequest,
   PageRoute,
 } from '../../types';
+import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { LoginPage } from '../auth/LoginPage';
 import { OrderStatusBadge } from '../common/StatusBadge';
 import { AccountingDashboard } from './AccountingDashboard';
 import { CashRegisterManager } from './CashRegisterManager';
@@ -74,7 +60,7 @@ const DEFAULT_ACC_SETTINGS: AccountingSettings = {
 };
 
 export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute) => void }) {
-  const { user, authReady, isAccountant, authError, signInWithGoogle, logout } = useAuth();
+  const { user, authReady, isAdmin, isAccountingAuthorized, logout } = useAuth();
   const { siteSettings } = usePublicData();
   const { showToast } = useToast();
 
@@ -88,67 +74,108 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [accSettings, setAccSettings] = useState<AccountingSettings>(DEFAULT_ACC_SETTINGS);
   const [preselectedOrder, setPreselectedOrder] = useState<OrderRequest | null>(null);
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
+  const [exportingBackup, setExportingBackup] = useState(false);
 
   const loadAccountingData = useCallback(async () => {
-    if (!isAccountant) return;
+    if (!isAccountingAuthorized) return;
     setLoading(true);
     try {
-      const [invSnap, ordSnap, inSnap, outSnap, closeSnap, auditSnap, setSnap] =
-        await Promise.all([
-          getDocs(query(collection(db, 'invoices'), orderBy('createdAt', 'desc'), limit(200))),
-          getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(150))),
-          getDocs(query(collection(db, 'cash_entries'), orderBy('createdAt', 'desc'), limit(300))),
-          getDocs(query(collection(db, 'cash_exits'), orderBy('createdAt', 'desc'), limit(300))),
-          getDocs(query(collection(db, 'cash_closings'), orderBy('createdAt', 'desc'), limit(100))),
-          getDocs(query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(150))),
-          getDoc(doc(db, 'accounting_settings', 'config')),
-        ]);
+      const data = await apiFetch<{
+        invoices: InvoiceItem[];
+        orders: OrderRequest[];
+        cashEntries: CashEntryItem[];
+        cashExits: CashExitItem[];
+        cashClosings: CashClosingItem[];
+        auditLogs: AuditLogItem[];
+        accountingSettings?: AccountingSettings;
+      }>('/api/accounting/overview');
 
-      setInvoices(invSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InvoiceItem, 'id'>) })));
-      setOrders(ordSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrderRequest, 'id'>) })));
-      setEntries(inSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashEntryItem, 'id'>) })));
-      setExits(outSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashExitItem, 'id'>) })));
-      setClosings(closeSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CashClosingItem, 'id'>) })));
-      setAuditLogs(auditSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLogItem, 'id'>) })));
-      if (setSnap.exists()) {
-        setAccSettings({ ...DEFAULT_ACC_SETTINGS, ...(setSnap.data() as AccountingSettings) });
+      setInvoices(data.invoices || []);
+      setOrders(data.orders || []);
+      setEntries(data.cashEntries || []);
+      setExits(data.cashExits || []);
+      setClosings(data.cashClosings || []);
+      setAuditLogs(data.auditLogs || []);
+      if (data.accountingSettings) {
+        setAccSettings({ ...DEFAULT_ACC_SETTINGS, ...data.accountingSettings });
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'accounting_portal');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger les données comptables.',
+        'error'
+      );
     } finally {
       setLoading(false);
     }
-  }, [isAccountant]);
+  }, [isAccountingAuthorized, showToast]);
 
   useEffect(() => {
-    if (authReady && isAccountant) {
+    if (authReady && isAccountingAuthorized) {
       loadAccountingData();
     }
-  }, [authReady, isAccountant, loadAccountingData]);
+  }, [authReady, isAccountingAuthorized, loadAccountingData]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await setDoc(
-        doc(db, 'accounting_settings', 'config'),
+      const res = await apiPut<{ accountingSettings: AccountingSettings }>(
+        '/api/accounting/settings',
         {
           legalEntity: accSettings.legalEntity.trim().slice(0, 160),
-          ...(accSettings.taxIdIfu ? { taxIdIfu: accSettings.taxIdIfu.trim().slice(0, 80) } : {}),
-          ...(accSettings.rccm ? { rccm: accSettings.rccm.trim().slice(0, 80) } : {}),
-          ...(accSettings.bankDetails ? { bankDetails: accSettings.bankDetails.trim().slice(0, 300) } : {}),
-          ...(accSettings.mobileMoneyInfo ? { mobileMoneyInfo: accSettings.mobileMoneyInfo.trim().slice(0, 200) } : {}),
+          taxIdIfu: (accSettings.taxIdIfu || '').trim().slice(0, 80),
+          rccm: (accSettings.rccm || '').trim().slice(0, 80),
+          bankDetails: (accSettings.bankDetails || '').trim().slice(0, 300),
+          mobileMoneyInfo: (accSettings.mobileMoneyInfo || '').trim().slice(0, 200),
           initialCashBalance: Math.max(0, Number(accSettings.initialCashBalance) || 0),
           invoicePrefix: (accSettings.invoicePrefix || 'FAC').trim().slice(0, 16).toUpperCase(),
           quotePrefix: (accSettings.quotePrefix || 'DEV').trim().slice(0, 16).toUpperCase(),
-          ...(accSettings.invoiceFooterNote ? { invoiceFooterNote: accSettings.invoiceFooterNote.trim().slice(0, 400) } : {}),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
+          invoiceFooterNote: (accSettings.invoiceFooterNote || '').trim().slice(0, 400),
+        }
       );
-      await logAuditEvent('MAJ_PARAMETRES_COMPTABLES', 'settings', 'Mise à jour des paramètres comptables et légaux');
+      if (res.accountingSettings) {
+        setAccSettings({ ...DEFAULT_ACC_SETTINGS, ...res.accountingSettings });
+      }
       showToast('Paramètres comptables enregistrés.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'accounting_settings/config');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer les paramètres comptables.',
+        'error'
+      );
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setExportingBackup(true);
+    try {
+      const token = getAuthToken();
+      const response = await fetch('/api/accounting/backup', {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!response.ok) {
+        throw new Error('Impossible de télécharger la sauvegarde.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `E-FDR-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Sauvegarde JSON exportée avec succès.');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Erreur lors de l’export de sauvegarde.',
+        'error'
+      );
+    } finally {
+      setExportingBackup(false);
     }
   };
 
@@ -160,52 +187,16 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
     );
   }
 
-  // Gate 1: Not signed in
+  // Gate 1: Not signed in — render phone + password login page
   if (!user) {
-    return (
-      <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-slate-50">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 space-y-6 text-center">
-          <div className="w-12 h-12 rounded-xl bg-efdr-navy text-white flex items-center justify-center mx-auto">
-            <Lock className="w-6 h-6" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="font-display text-2xl font-bold text-efdr-navy">
-              Espace comptable privé
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Cet espace est strictement réservé au compte Google autorisé d’E-FDR SERVICE. Aucune inscription publique n’est autorisée et chaque requête est vérifiée côté serveur.
-            </p>
-          </div>
-          {authError && (
-            <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 text-xs text-rose-800">
-              {authError}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            className="w-full py-3 px-4 rounded-lg bg-efdr-blue-700 text-white text-sm font-semibold hover:bg-efdr-blue-800 transition-colors"
-          >
-            Se connecter avec Google
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Retour au site public
-          </button>
-        </div>
-      </div>
-    );
+    return <LoginPage onNavigate={onNavigate} intendedRoute="accounting" />;
   }
 
-  // Gate 2: Signed in, but NOT the authorized accountant email!
-  if (!isAccountant) {
+  // Gate 2: Signed in, but NOT authorized for accounting (including admins without explicit grant)
+  if (!isAccountingAuthorized) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-slate-50">
-        <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-8 space-y-5 text-center">
+      <div className="min-h-screen flex items-center justify-center px-4 py-16 bg-slate-50">
+        <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-8 space-y-5 text-center shadow-sm">
           <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-6 h-6" />
           </div>
@@ -214,16 +205,30 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
               Accès refusé
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Le compte connecté (<strong>{user.email}</strong>) n’est pas autorisé à accéder à l’espace comptable ni aux données financières. Les règles de sécurité côté serveur bloquent toute lecture ou écriture.
+              Le profil <strong>{user.displayName}</strong> ({user.phone}) ne dispose pas des
+              droits comptables requis. Un compte administrateur n’a pas automatiquement accès aux
+              données financières sans autorisation explicite du propriétaire.
             </p>
           </div>
           <div className="flex flex-col gap-2">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className="w-full py-2.5 rounded-lg bg-efdr-blue-700 text-white text-sm font-semibold hover:bg-efdr-blue-800"
+              >
+                Aller à l’espace administration
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => logout()}
+              onClick={async () => {
+                await logout();
+                onNavigate('login');
+              }}
               className="w-full py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
             >
-              Changer de compte Google
+              Se déconnecter / Changer de compte
             </button>
             <button
               type="button"
@@ -264,7 +269,7 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
             </div>
             <div className="min-w-0">
               <p className="font-display text-sm font-bold text-white truncate">Espace Comptable</p>
-              <p className="text-[11px] text-emerald-400 truncate">{ACCOUNTANT_EMAIL}</p>
+              <p className="text-[11px] text-emerald-400 truncate">{user.phone}</p>
             </div>
           </div>
 
@@ -294,6 +299,22 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
         <div className="p-5 border-t border-slate-800 space-y-2">
           <button
             type="button"
+            onClick={() => onNavigate('admin')}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800"
+          >
+            <ClipboardList className="w-4 h-4" />
+            Espace administration
+          </button>
+          <button
+            type="button"
+            onClick={() => setPwdModalOpen(true)}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800"
+          >
+            <KeyRound className="w-4 h-4" />
+            Changer le mot de passe
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('home')}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800"
           >
@@ -302,7 +323,10 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
           </button>
           <button
             type="button"
-            onClick={() => logout()}
+            onClick={async () => {
+              await logout();
+              onNavigate('login');
+            }}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-950/50"
           >
             <LogOut className="w-4 h-4" />
@@ -319,17 +343,28 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
               {navItems.find((n) => n.id === tab)?.label}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Accès strictement vérifié côté serveur · Déconnexion auto après 30 min d’inactivité
+              Connecté : {user.displayName} · Accès vérifié côté serveur · Déconnexion auto après 30 min
             </p>
           </div>
-          <button
-            type="button"
-            onClick={loadAccountingData}
-            disabled={loading}
-            className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            {loading ? 'Actualisation...' : 'Actualiser'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              disabled={exportingBackup}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {exportingBackup ? 'Export...' : 'Sauvegarde JSON'}
+            </button>
+            <button
+              type="button"
+              onClick={loadAccountingData}
+              disabled={loading}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {loading ? 'Actualisation...' : 'Actualiser'}
+            </button>
+          </div>
         </div>
 
         {tab === 'dashboard' && (
@@ -592,6 +627,11 @@ export function AccountingPortal({ onNavigate }: { onNavigate: (route: PageRoute
           </form>
         )}
       </main>
+      <ChangePasswordModal
+        open={pwdModalOpen}
+        onClose={() => setPwdModalOpen(false)}
+        onSuccess={() => onNavigate('login')}
+      />
     </div>
   );
 }

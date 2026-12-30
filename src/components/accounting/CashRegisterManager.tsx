@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import {
   Plus,
   Minus,
@@ -10,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { apiPost } from '../../lib/apiClient';
 import {
   ALLOWED_ATTACHMENT_TYPES,
   EXPENSE_CATEGORY_LABELS,
@@ -21,13 +21,6 @@ import {
   todayISO,
 } from '../../lib/constants';
 import { exportCashJournalToExcel } from '../../lib/excelExport';
-import {
-  ACCOUNTANT_EMAIL,
-  db,
-  handleFirestoreError,
-  logAuditEvent,
-  OperationType,
-} from '../../lib/firebase';
 import { generateCashStatementPDF } from '../../lib/pdfExport';
 import type {
   CashClosingItem,
@@ -200,7 +193,7 @@ export function CashRegisterManager({
       return;
     }
     try {
-      await addDoc(collection(db, 'cash_entries'), {
+      await apiPost('/api/accounting/cash-entries', {
         date: inDate,
         motif: inMotif.trim().slice(0, 250),
         origin: inOrigin.trim().slice(0, 140),
@@ -210,14 +203,7 @@ export function CashRegisterManager({
         ...(inObs.trim() ? { observation: inObs.trim().slice(0, 600) } : {}),
         isCorrection,
         ...(isCorrection ? { correctionReason: correctionReason.trim().slice(0, 400) } : {}),
-        recordedBy: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
       });
-      await logAuditEvent(
-        isCorrection ? 'CORRECTION_ENTREE_CAISSE' : 'ENTREE_CAISSE',
-        'cash_entry',
-        `${inMotif.trim()} — ${formatFCFA(amt)} (${PAYMENT_METHOD_LABELS[inMethod]})`
-      );
       showToast('Entrée enregistrée au journal.');
       setEntryModalOpen(false);
       setInMotif('');
@@ -229,7 +215,10 @@ export function CashRegisterManager({
       setCorrectionReason('');
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'cash_entries');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer l’entrée.',
+        'error'
+      );
     }
   };
 
@@ -245,7 +234,7 @@ export function CashRegisterManager({
       return;
     }
     try {
-      await addDoc(collection(db, 'cash_exits'), {
+      await apiPost('/api/accounting/cash-exits', {
         date: outDate,
         beneficiary: outBeneficiary.trim().slice(0, 140),
         motif: outMotif.trim().slice(0, 250),
@@ -258,14 +247,7 @@ export function CashRegisterManager({
         ...(outObs.trim() ? { observation: outObs.trim().slice(0, 600) } : {}),
         isCorrection,
         ...(isCorrection ? { correctionReason: correctionReason.trim().slice(0, 400) } : {}),
-        recordedBy: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
       });
-      await logAuditEvent(
-        isCorrection ? 'CORRECTION_SORTIE_CAISSE' : 'SORTIE_CAISSE',
-        'cash_exit',
-        `${outMotif.trim()} (${EXPENSE_CATEGORY_LABELS[outCategory]}) — ${formatFCFA(amt)}`
-      );
       showToast('Sortie enregistrée au journal.');
       setExitModalOpen(false);
       setOutBeneficiary('');
@@ -277,7 +259,10 @@ export function CashRegisterManager({
       setCorrectionReason('');
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'cash_exits');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer la sortie.',
+        'error'
+      );
     }
   };
 
@@ -290,28 +275,19 @@ export function CashRegisterManager({
       return;
     }
     try {
-      await addDoc(collection(db, 'cash_closings'), {
+      await apiPost('/api/accounting/cash-closings', {
         date: closeDate,
-        openingBalance: openingCashBalance,
-        totalCashIn: cashTotals.cashIn,
-        totalCashOut: cashTotals.cashOut,
-        theoreticalCashBalance: cashTotals.theoreticalCash,
         countedCashBalance: counted,
-        variance,
         ...(varianceExplanation.trim() ? { varianceExplanation: varianceExplanation.trim().slice(0, 800) } : {}),
-        closedBy: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
       });
-      await logAuditEvent(
-        'ARRETE_DE_CAISSE',
-        'cash_closing',
-        `Arrêté du ${closeDate} : théorique ${formatFCFA(cashTotals.theoreticalCash)}, compté ${formatFCFA(counted)}, écart ${formatFCFA(variance)}`
-      );
       showToast('Arrêté de caisse enregistré.');
       setVarianceExplanation('');
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'cash_closings');
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer l’arrêté.',
+        'error'
+      );
     }
   };
 

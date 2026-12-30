@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { ChevronDown, Star, CheckCircle2 } from 'lucide-react';
 import { usePublicData } from '../../context/PublicDataContext';
 import { useToast } from '../../context/ToastContext';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { apiPost } from '../../lib/apiClient';
 
 export function FaqAndTestimonialsPage() {
   const { faqs, testimonials } = usePublicData();
@@ -27,16 +26,18 @@ export function FaqAndTestimonialsPage() {
     }
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'testimonials'), {
-        authorName: authorName.trim().slice(0, 100),
-        ...(authorRole.trim() ? { authorRole: authorRole.trim().slice(0, 100) } : {}),
-        ...(serviceUsed.trim() ? { serviceUsed: serviceUsed.trim().slice(0, 100) } : {}),
-        rating,
-        comment: comment.trim().slice(0, 800),
-        consentToPublish: true,
-        approved: false, // Mandatory moderation before public display
-        createdAt: serverTimestamp(),
-      });
+      await apiPost(
+        '/api/public/testimonials',
+        {
+          authorName: authorName.trim().slice(0, 100),
+          ...(authorRole.trim() ? { authorRole: authorRole.trim().slice(0, 100) } : {}),
+          ...(serviceUsed.trim() ? { serviceUsed: serviceUsed.trim().slice(0, 100) } : {}),
+          rating,
+          comment: comment.trim().slice(0, 800),
+          consentToPublish: true,
+        },
+        { skipAuthClearOn401: true }
+      );
       setSent(true);
       setAuthorName('');
       setAuthorRole('');
@@ -45,7 +46,12 @@ export function FaqAndTestimonialsPage() {
       setConsent(false);
       showToast('Merci ! Votre avis sera publié après validation.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'testimonials');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’envoyer votre avis pour le moment.',
+        'error'
+      );
     } finally {
       setSubmitting(false);
     }

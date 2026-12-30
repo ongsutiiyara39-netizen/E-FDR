@@ -1,18 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, testConnection } from '../lib/firebase';
+import { apiFetch, apiPost } from '../lib/apiClient';
 import {
   DEFAULT_SITE_SETTINGS,
   INITIAL_FAQS,
@@ -30,6 +17,17 @@ import type {
   SiteSettings,
   TestimonialItem,
 } from '../types';
+
+interface PublicCatalogResponse {
+  siteSettings?: SiteSettings | null;
+  services?: ServiceItem[];
+  formations?: FormationItem[];
+  projects?: ProjectItem[];
+  news?: NewsItem[];
+  faqs?: FaqItem[];
+  testimonials?: TestimonialItem[];
+  isFromDatabase?: boolean;
+}
 
 interface PublicDataContextValue {
   siteSettings: SiteSettings;
@@ -82,55 +80,38 @@ export function PublicDataProvider({ children }: { children: React.ReactNode }) 
   const refreshPublicData = useCallback(async () => {
     setLoading(true);
     try {
-      await testConnection();
-      const [settingsSnap, srvSnap, frmSnap, prjSnap, newsSnap, faqSnap, tstSnap] =
-        await Promise.all([
-          getDoc(doc(db, 'site_settings', 'public')),
-          getDocs(query(collection(db, 'services'), orderBy('sortOrder', 'asc'), limit(100))),
-          getDocs(query(collection(db, 'formations'), limit(50))),
-          getDocs(query(collection(db, 'projects'), limit(50))),
-          getDocs(query(collection(db, 'news'), limit(50))),
-          getDocs(query(collection(db, 'faqs'), limit(50))),
-          getDocs(
-            query(collection(db, 'testimonials'), where('approved', '==', true), limit(30))
-          ),
-        ]);
+      const data = await apiFetch<PublicCatalogResponse>('/api/public/catalog', {
+        skipAuthClearOn401: true,
+      });
 
-      let hasDbData = false;
-      if (settingsSnap.exists()) {
-        setSiteSettings(settingsSnap.data() as SiteSettings);
-        hasDbData = true;
+      if (data.siteSettings) {
+        setSiteSettings(data.siteSettings);
       }
-      if (!srvSnap.empty) {
-        setServices(srvSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ServiceItem, 'id'>) })));
-        hasDbData = true;
+      if (Array.isArray(data.services) && data.services.length > 0) {
+        setServices(data.services);
       }
-      if (!frmSnap.empty) {
-        setFormations(frmSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FormationItem, 'id'>) })));
-        hasDbData = true;
+      if (Array.isArray(data.formations) && data.formations.length > 0) {
+        setFormations(data.formations);
       }
-      if (!prjSnap.empty) {
-        setProjects(prjSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProjectItem, 'id'>) })));
-        hasDbData = true;
+      if (Array.isArray(data.projects) && data.projects.length > 0) {
+        setProjects(data.projects);
       }
-      if (!newsSnap.empty) {
-        const items = newsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NewsItem, 'id'>) }));
-        items.sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
-        setNews(items);
-        hasDbData = true;
+      if (Array.isArray(data.news) && data.news.length > 0) {
+        const sorted = [...data.news].sort((a, b) =>
+          (b.publishedDate || '').localeCompare(a.publishedDate || '')
+        );
+        setNews(sorted);
       }
-      if (!faqSnap.empty) {
-        const items = faqSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }));
-        items.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-        setFaqs(items);
-        hasDbData = true;
+      if (Array.isArray(data.faqs) && data.faqs.length > 0) {
+        const sorted = [...data.faqs].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        setFaqs(sorted);
       }
-      setTestimonials(
-        tstSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TestimonialItem, 'id'>) }))
-      );
-      setIsFromDatabase(hasDbData);
+      if (Array.isArray(data.testimonials)) {
+        setTestimonials(data.testimonials);
+      }
+      setIsFromDatabase(Boolean(data.isFromDatabase));
     } catch (error) {
-      console.warn('Public data load fell back to defaults:', error);
+      console.warn('Chargement du catalogue public replié sur les valeurs par défaut:', error);
     } finally {
       setLoading(false);
     }
@@ -140,48 +121,9 @@ export function PublicDataProvider({ children }: { children: React.ReactNode }) 
     refreshPublicData();
   }, [refreshPublicData]);
 
-  // Explicit staff-triggered catalog seeding (writes Section 17 defaults into Firestore)
   const seedInitialCatalog = useCallback(async () => {
-    try {
-      await setDoc(
-        doc(db, 'site_settings', 'public'),
-        { ...DEFAULT_SITE_SETTINGS, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
-
-      const batch = writeBatch(db);
-      INITIAL_SERVICES.forEach((s, i) => {
-        batch.set(doc(db, 'services', `srv_${String(i + 1).padStart(2, '0')}`), {
-          ...s,
-          updatedAt: serverTimestamp(),
-        });
-      });
-      INITIAL_FORMATIONS.forEach((f, i) => {
-        batch.set(doc(db, 'formations', `frm_${String(i + 1).padStart(2, '0')}`), {
-          ...f,
-          updatedAt: serverTimestamp(),
-        });
-      });
-      INITIAL_PROJECTS.forEach((p, i) => {
-        batch.set(doc(db, 'projects', `prj_${String(i + 1).padStart(2, '0')}`), {
-          ...p,
-          createdAt: serverTimestamp(),
-        });
-      });
-      INITIAL_NEWS.forEach((n, i) => {
-        batch.set(doc(db, 'news', `nws_${String(i + 1).padStart(2, '0')}`), {
-          ...n,
-          createdAt: serverTimestamp(),
-        });
-      });
-      INITIAL_FAQS.forEach((f, i) => {
-        batch.set(doc(db, 'faqs', `faq_${String(i + 1).padStart(2, '0')}`), f);
-      });
-      await batch.commit();
-      await refreshPublicData();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'catalog_seed');
-    }
+    await apiPost('/api/admin/seed-catalog');
+    await refreshPublicData();
   }, [refreshPublicData]);
 
   return (

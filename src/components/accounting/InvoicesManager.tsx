@@ -1,19 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  writeBatch,
-} from 'firebase/firestore';
-import {
   Plus,
   Trash2,
   FileDown,
@@ -28,6 +14,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { apiDelete, apiFetch, apiPatch, apiPost } from '../../lib/apiClient';
 import {
   formatDateFR,
   formatFCFA,
@@ -38,14 +25,6 @@ import {
   todayISO,
 } from '../../lib/constants';
 import { exportInvoicesToExcel } from '../../lib/excelExport';
-import {
-  ACCOUNTANT_EMAIL,
-  db,
-  generateSequentialNumber,
-  handleFirestoreError,
-  logAuditEvent,
-  OperationType,
-} from '../../lib/firebase';
 import { generateInvoicePDF } from '../../lib/pdfExport';
 import type {
   AccountingSettings,
@@ -225,193 +204,71 @@ export function InvoicesManager({
 
     setSaving(true);
     try {
-      const calcSubtotal = cleanLines.reduce((s, l) => s + l.total, 0);
-      const calcDiscount = Math.max(0, Number(globalDiscount) || 0);
-      const calcTotal = Math.max(0, calcSubtotal - calcDiscount);
-      const calcPaid = targetStatus === 'brouillon' ? Math.min(calcTotal, Math.max(0, Number(paidAmount) || 0)) : Math.min(calcTotal, Math.max(0, Number(paidAmount) || 0));
-      const calcRemaining = Math.max(0, calcTotal - calcPaid);
-
-      let finalStatus: InvoiceStatus = targetStatus;
-      if (targetStatus === 'emise') {
-        if (calcPaid >= calcTotal && calcTotal > 0) finalStatus = 'payee';
-        else if (calcPaid > 0) finalStatus = 'partiellement_payee';
-        else finalStatus = paymentMethod === 'differe' ? 'impayee' : 'emise';
-      }
+      const payload = {
+        sourceType,
+        ...(orderId ? { orderId } : {}),
+        ...(orderRef ? { orderRef } : {}),
+        issueDate,
+        clientName: clientName.trim().slice(0, 140),
+        clientPhone: clientPhone.trim().slice(0, 40),
+        clientEmail: clientEmail.trim().slice(0, 120),
+        clientAddress: clientAddress.trim().slice(0, 250),
+        lines: cleanLines,
+        discount: Math.max(0, Number(globalDiscount) || 0),
+        paidAmount: Math.max(0, Number(paidAmount) || 0),
+        paymentMethod,
+        observations: observations.trim().slice(0, 1200),
+        status: targetStatus,
+      };
 
       if (editingId) {
-        const existing = invoices.find((i) => i.id === editingId);
-        if (!existing || existing.status !== 'brouillon') {
-          showToast('Seul un brouillon peut être modifié directement.', 'error');
-          setSaving(false);
-          return;
-        }
-        const invoiceNumber =
-          targetStatus === 'emise' && existing.invoiceNumber.startsWith('BROUILLON-')
-            ? await generateSequentialNumber('invoices', accountingSettings.invoicePrefix || 'FAC')
-            : existing.invoiceNumber;
-
-        await updateDoc(doc(db, 'invoices', editingId), {
-          invoiceNumber,
-          sourceType,
-          ...(orderId ? { orderId } : {}),
-          ...(orderRef ? { orderRef } : {}),
-          issueDate,
-          clientName: clientName.trim().slice(0, 140),
-          ...(clientPhone.trim() ? { clientPhone: clientPhone.trim().slice(0, 40) } : {}),
-          ...(clientEmail.trim() ? { clientEmail: clientEmail.trim().slice(0, 120) } : {}),
-          ...(clientAddress.trim() ? { clientAddress: clientAddress.trim().slice(0, 250) } : {}),
-          lines: cleanLines,
-          subtotal: calcSubtotal,
-          discount: calcDiscount,
-          total: calcTotal,
-          paidAmount: calcPaid,
-          remainingAmount: calcRemaining,
-          paymentMethod,
-          ...(observations.trim() ? { observations: observations.trim().slice(0, 1200) } : {}),
-          status: finalStatus,
-          ...(targetStatus === 'emise' ? { issuedBy: ACCOUNTANT_EMAIL } : {}),
-          updatedAt: serverTimestamp(),
-        });
-
-        await addDoc(collection(db, 'invoices', editingId, 'history'), {
-          action: targetStatus === 'emise' ? 'EMISSION' : 'MODIFICATION_BROUILLON',
-          reason: targetStatus === 'emise' ? 'Validation et émission officielle de la facture' : 'Mise à jour du brouillon',
-          previousStatus: existing.status,
-          newStatus: finalStatus,
-          previousTotal: existing.total,
-          newTotal: calcTotal,
-          actorEmail: ACCOUNTANT_EMAIL,
-          createdAt: serverTimestamp(),
-        });
-
-        if (targetStatus === 'emise' && calcPaid > 0 && paymentMethod !== 'differe') {
-          await recordInitialPayment(editingId, invoiceNumber, calcPaid, paymentMethod, clientName.trim(), issueDate);
-        }
-
-        if (targetStatus === 'emise' && orderId) {
-          await updateDoc(doc(db, 'orders', orderId), { invoiceId: editingId, updatedAt: serverTimestamp() });
-        }
-
-        await logAuditEvent(
-          targetStatus === 'emise' ? 'FACTURE_EMISE' : 'FACTURE_BROUILLON_MODIFIE',
-          'invoice',
-          `${invoiceNumber} — ${clientName.trim()} (${formatFCFA(calcTotal)})`,
-          editingId
+        const res = await apiPatch<{ invoice: InvoiceItem }>(
+          `/api/accounting/invoices/${editingId}`,
+          payload
         );
-        showToast(targetStatus === 'emise' ? `Facture ${invoiceNumber} émise.` : 'Brouillon mis à jour.');
-      } else {
-        const invoiceNumber =
+        showToast(
           targetStatus === 'emise'
-            ? await generateSequentialNumber('invoices', accountingSettings.invoicePrefix || 'FAC')
-            : `BROUILLON-${Date.now().toString().slice(-6)}`;
-
-        const invRef = doc(collection(db, 'invoices'));
-        await setDoc(invRef, {
-          invoiceNumber,
-          sourceType,
-          ...(orderId ? { orderId } : {}),
-          ...(orderRef ? { orderRef } : {}),
-          issueDate,
-          clientName: clientName.trim().slice(0, 140),
-          ...(clientPhone.trim() ? { clientPhone: clientPhone.trim().slice(0, 40) } : {}),
-          ...(clientEmail.trim() ? { clientEmail: clientEmail.trim().slice(0, 120) } : {}),
-          ...(clientAddress.trim() ? { clientAddress: clientAddress.trim().slice(0, 250) } : {}),
-          lines: cleanLines,
-          subtotal: calcSubtotal,
-          discount: calcDiscount,
-          total: calcTotal,
-          paidAmount: calcPaid,
-          remainingAmount: calcRemaining,
-          paymentMethod,
-          ...(observations.trim() ? { observations: observations.trim().slice(0, 1200) } : {}),
-          status: finalStatus,
-          ...(targetStatus === 'emise' ? { issuedBy: ACCOUNTANT_EMAIL } : {}),
-          createdBy: ACCOUNTANT_EMAIL,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        await addDoc(collection(db, 'invoices', invRef.id, 'history'), {
-          action: targetStatus === 'emise' ? 'CREATION_ET_EMISSION' : 'CREATION_BROUILLON',
-          reason: sourceType === 'commande' ? `Facture créée depuis commande ${orderRef}` : 'Création manuelle directe',
-          newStatus: finalStatus,
-          newTotal: calcTotal,
-          actorEmail: ACCOUNTANT_EMAIL,
-          createdAt: serverTimestamp(),
-        });
-
-        if (targetStatus === 'emise' && calcPaid > 0 && paymentMethod !== 'differe') {
-          await recordInitialPayment(invRef.id, invoiceNumber, calcPaid, paymentMethod, clientName.trim(), issueDate);
-        }
-
-        if (targetStatus === 'emise' && orderId) {
-          await updateDoc(doc(db, 'orders', orderId), { invoiceId: invRef.id, updatedAt: serverTimestamp() });
-        }
-
-        await logAuditEvent(
-          targetStatus === 'emise' ? 'FACTURE_EMISE' : 'FACTURE_BROUILLON_CREE',
-          'invoice',
-          `${invoiceNumber} — ${clientName.trim()} (${formatFCFA(calcTotal)})`,
-          invRef.id
+            ? `Facture ${res.invoice.invoiceNumber} émise.`
+            : 'Brouillon mis à jour.'
         );
-        showToast(targetStatus === 'emise' ? `Facture ${invoiceNumber} créée et émise.` : 'Brouillon enregistré.');
+      } else {
+        const res = await apiPost<{ invoice: InvoiceItem }>(
+          '/api/accounting/invoices',
+          payload
+        );
+        showToast(
+          targetStatus === 'emise'
+            ? `Facture ${res.invoice.invoiceNumber} créée et émise.`
+            : 'Brouillon enregistré.'
+        );
       }
 
       setShowEditor(false);
       resetForm();
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'invoices');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer la facture.',
+        'error'
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const recordInitialPayment = async (
-    invoiceId: string,
-    invoiceNumber: string,
-    amount: number,
-    method: SettledPaymentMethod,
-    origin: string,
-    date: string
-  ) => {
-    const entryRef = doc(collection(db, 'cash_entries'));
-    const payDocRef = doc(collection(db, 'invoice_payments'));
-    const batch = writeBatch(db);
-    batch.set(entryRef, {
-      date,
-      motif: `Règlement facture ${invoiceNumber}`,
-      origin: origin.slice(0, 140),
-      amount,
-      paymentMethod: method,
-      invoiceRef: invoiceNumber,
-      observation: method === 'especes' ? 'Encaissement espèces enregistré en caisse.' : `Paiement ${PAYMENT_METHOD_LABELS[method]} (hors espèces).`,
-      isCorrection: false,
-      recordedBy: ACCOUNTANT_EMAIL,
-      createdAt: serverTimestamp(),
-    });
-    batch.set(payDocRef, {
-      invoiceId,
-      invoiceNumber,
-      date,
-      amount,
-      method,
-      cashEntryId: entryRef.id,
-      recordedBy: ACCOUNTANT_EMAIL,
-      createdAt: serverTimestamp(),
-    });
-    await batch.commit();
-  };
-
   const handleDeleteDraft = async (inv: InvoiceItem) => {
     if (inv.status !== 'brouillon') return;
     try {
-      await deleteDoc(doc(db, 'invoices', inv.id));
-      await logAuditEvent('BROUILLON_SUPPRIME', 'invoice', `Suppression brouillon ${inv.invoiceNumber}`, inv.id);
+      await apiDelete(`/api/accounting/invoices/${inv.id}`);
       showToast('Brouillon supprimé.');
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `invoices/${inv.id}`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de supprimer ce brouillon.',
+        'error'
+      );
     }
   };
 
@@ -422,15 +279,17 @@ export function InvoicesManager({
 
   const handleOpenHistory = async (inv: InvoiceItem) => {
     setHistoryModalInv(inv);
+    setHistoryItems([]);
     try {
-      const snap = await getDocs(
-        query(collection(db, 'invoices', inv.id, 'history'), orderBy('createdAt', 'desc'), limit(50))
+      const res = await apiFetch<{ history: InvoiceHistoryItem[] }>(
+        `/api/accounting/invoices/${inv.id}/history`
       );
-      setHistoryItems(
-        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InvoiceHistoryItem, 'id'>) }))
-      );
+      setHistoryItems(res.history || []);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, `invoices/${inv.id}/history`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de charger l’historique.',
+        'error'
+      );
     }
   };
 
@@ -443,73 +302,23 @@ export function InvoicesManager({
       return;
     }
     try {
-      const newPaid = Math.min(paymentModalInv.total, paymentModalInv.paidAmount + amt);
-      const newRem = Math.max(0, paymentModalInv.total - newPaid);
-      const newStatus: InvoiceStatus = newRem === 0 ? 'payee' : 'partiellement_payee';
-
-      const entryRef = doc(collection(db, 'cash_entries'));
-      const payDocRef = doc(collection(db, 'invoice_payments'));
-      const batch = writeBatch(db);
-
-      batch.set(entryRef, {
-        date: payDate,
-        motif: `Règlement facture ${paymentModalInv.invoiceNumber}`,
-        origin: paymentModalInv.clientName.slice(0, 140),
-        amount: amt,
-        paymentMethod: payMethod,
-        invoiceRef: paymentModalInv.invoiceNumber,
-        observation: payNote.trim() || (payMethod === 'especes' ? 'Encaissement espèces.' : `Règlement ${PAYMENT_METHOD_LABELS[payMethod]} (hors caisse espèces).`),
-        isCorrection: false,
-        recordedBy: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
-      });
-
-      batch.set(payDocRef, {
-        invoiceId: paymentModalInv.id,
-        invoiceNumber: paymentModalInv.invoiceNumber,
+      await apiPost(`/api/accounting/invoices/${paymentModalInv.id}/payments`, {
         date: payDate,
         amount: amt,
         method: payMethod,
-        ...(payRef.trim() ? { reference: payRef.trim().slice(0, 120) } : {}),
-        ...(payNote.trim() ? { note: payNote.trim().slice(0, 400) } : {}),
-        cashEntryId: entryRef.id,
-        recordedBy: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
+        reference: payRef.trim(),
+        note: payNote.trim(),
       });
-
-      batch.update(doc(db, 'invoices', paymentModalInv.id), {
-        paidAmount: newPaid,
-        remainingAmount: newRem,
-        paymentMethod: payMethod,
-        status: newStatus,
-        updatedAt: serverTimestamp(),
-      });
-
-      batch.set(doc(collection(db, 'invoices', paymentModalInv.id, 'history')), {
-        action: 'REGLEMENT',
-        reason: `Règlement de ${formatFCFA(amt)} par ${PAYMENT_METHOD_LABELS[payMethod]}${payNote ? ` — ${payNote}` : ''}`.slice(0, 500),
-        previousStatus: paymentModalInv.status,
-        newStatus,
-        previousTotal: paymentModalInv.total,
-        newTotal: paymentModalInv.total,
-        actorEmail: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
-      });
-
-      await batch.commit();
-      await logAuditEvent(
-        'REGLEMENT_FACTURE',
-        'invoice',
-        `${paymentModalInv.invoiceNumber} : +${formatFCFA(amt)} (${PAYMENT_METHOD_LABELS[payMethod]})`,
-        paymentModalInv.id
-      );
       showToast('Règlement enregistré et répercuté au journal.');
       setPaymentModalInv(null);
       setPayNote('');
       setPayRef('');
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `invoices/${paymentModalInv.id}`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer le règlement.',
+        'error'
+      );
     }
   };
 
@@ -521,34 +330,19 @@ export function InvoicesManager({
       return;
     }
     try {
-      const updatedObs = `${correctModalInv.observations ? correctModalInv.observations + '\n' : ''}[${todayISO()}] Rectification → ${INVOICE_STATUS_LABELS[correctStatus]} : ${correctReason.trim()}`.slice(0, 1200);
-      await updateDoc(doc(db, 'invoices', correctModalInv.id), {
+      await apiPost(`/api/accounting/invoices/${correctModalInv.id}/correct`, {
         status: correctStatus,
-        observations: updatedObs,
-        updatedAt: serverTimestamp(),
+        reason: correctReason.trim(),
       });
-      await addDoc(collection(db, 'invoices', correctModalInv.id, 'history'), {
-        action: 'RECTIFICATION_STATUT',
-        reason: correctReason.trim().slice(0, 500),
-        previousStatus: correctModalInv.status,
-        newStatus: correctStatus,
-        previousTotal: correctModalInv.total,
-        newTotal: correctModalInv.total,
-        actorEmail: ACCOUNTANT_EMAIL,
-        createdAt: serverTimestamp(),
-      });
-      await logAuditEvent(
-        'RECTIFICATION_FACTURE',
-        'invoice',
-        `${correctModalInv.invoiceNumber} → ${INVOICE_STATUS_LABELS[correctStatus]} (${correctReason.trim()})`,
-        correctModalInv.id
-      );
       showToast('Rectification historisée.');
       setCorrectModalInv(null);
       setCorrectReason('');
       await onRefresh();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `invoices/${correctModalInv.id}`);
+      showToast(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer la rectification.',
+        'error'
+      );
     }
   };
 

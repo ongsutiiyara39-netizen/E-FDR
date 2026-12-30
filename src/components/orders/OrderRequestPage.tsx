@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
   CheckCircle2,
   Copy,
@@ -11,14 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { apiPost } from '../../lib/apiClient';
 import {
   ALLOWED_ATTACHMENT_TYPES,
-  generateOrderRef,
   getWhatsAppUrl,
   MAX_ATTACHMENT_BYTES,
   SERVICE_CATEGORIES,
 } from '../../lib/constants';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import type { PageRoute } from '../../types';
 
 interface OrderRequestPageProps {
@@ -98,53 +96,41 @@ export function OrderRequestPage({
       return;
     }
     const safeQty = Math.max(1, Math.min(1000000, Math.floor(Number(quantity) || 1)));
-    const refCode = generateOrderRef();
 
     setSubmitting(true);
     try {
-      const batch = writeBatch(db);
-      const orderRef = doc(db, 'orders', refCode);
-      const trackingRef = doc(db, 'order_tracking', refCode);
-
-      // Atomic write: PII-free tracking doc + protected full order doc
-      batch.set(trackingRef, {
-        refCode,
-        category: category.slice(0, 80),
-        status: 'recue',
-        publicNote: 'Demande enregistrée. En attente d’examen par notre équipe.',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      batch.set(orderRef, {
-        refCode,
-        clientName: clientName.trim().slice(0, 120),
-        clientPhone: clientPhone.trim().slice(0, 40),
-        ...(clientEmail.trim() ? { clientEmail: clientEmail.trim().slice(0, 120) } : {}),
-        category: category.slice(0, 80),
-        ...(serviceTitle.trim() ? { serviceTitle: serviceTitle.trim().slice(0, 140) } : {}),
-        description: description.trim().slice(0, 2000),
-        quantity: safeQty,
-        ...(formatSpecs.trim() ? { formatSpecs: formatSpecs.trim().slice(0, 250) } : {}),
-        ...(desiredDeadline ? { desiredDeadline: desiredDeadline.slice(0, 60) } : {}),
-        ...(attachment
-          ? {
-              attachmentName: attachment.name,
-              attachmentType: attachment.type,
-              attachmentSize: attachment.size,
-              attachmentDataUrl: attachment.dataUrl,
-            }
-          : {}),
-        status: 'recue',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      await batch.commit();
-      setCreatedRef(refCode);
-      showToast(`Demande enregistrée sous la référence ${refCode}.`);
+      const res = await apiPost<{ refCode: string }>(
+        '/api/public/orders',
+        {
+          clientName: clientName.trim().slice(0, 120),
+          clientPhone: clientPhone.trim().slice(0, 40),
+          ...(clientEmail.trim() ? { clientEmail: clientEmail.trim().slice(0, 120) } : {}),
+          category: category.slice(0, 80),
+          ...(serviceTitle.trim() ? { serviceTitle: serviceTitle.trim().slice(0, 140) } : {}),
+          description: description.trim().slice(0, 2000),
+          quantity: safeQty,
+          ...(formatSpecs.trim() ? { formatSpecs: formatSpecs.trim().slice(0, 250) } : {}),
+          ...(desiredDeadline ? { desiredDeadline: desiredDeadline.slice(0, 60) } : {}),
+          ...(attachment
+            ? {
+                attachmentName: attachment.name,
+                attachmentType: attachment.type,
+                attachmentSize: attachment.size,
+                attachmentDataUrl: attachment.dataUrl,
+              }
+            : {}),
+        },
+        { skipAuthClearOn401: true }
+      );
+      setCreatedRef(res.refCode);
+      showToast(`Demande enregistrée sous la référence ${res.refCode}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `orders/${refCode}`);
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer la demande pour le moment.',
+        'error'
+      );
     } finally {
       setSubmitting(false);
     }
