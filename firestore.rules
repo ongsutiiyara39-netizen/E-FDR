@@ -1,0 +1,684 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\.@]+$');
+    }
+
+    function isSafeDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    // STRICT ACCOUNTING ALLOWLIST — exclusively ongsutiiyara39@gmail.com
+    function isAccountant() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'ongsutiiyara39@gmail.com';
+    }
+
+    // Staff role lookup (separated from accounting rights!)
+    function isStaff() {
+      return isAccountant() || (
+        isSignedIn()
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/staff_roles/$(request.auth.token.email))
+        && get(/databases/$(database)/documents/staff_roles/$(request.auth.token.email)).data.active == true
+      );
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
+    }
+
+    // ---- Entity Validation Helpers ----
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['officialName', 'commercialName', 'slogan', 'phone', 'email'])
+        && data.keys().hasOnly([
+          'officialName', 'commercialName', 'slogan', 'phone', 'whatsapp', 'email',
+          'address', 'city', 'hours', 'facebookUrl', 'instagramUrl', 'linkedinUrl',
+          'aboutMission', 'aboutVision', 'aboutCommitment', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.officialName, 120)
+        && isNonEmptyStr(data.commercialName, 120)
+        && isNonEmptyStr(data.slogan, 200)
+        && isNonEmptyStr(data.phone, 40)
+        && isNonEmptyStr(data.email, 120)
+        && isOptStr(data, 'whatsapp', 40)
+        && isOptStr(data, 'address', 250)
+        && isOptStr(data, 'city', 100)
+        && isOptStr(data, 'hours', 200)
+        && isOptStr(data, 'facebookUrl', 250)
+        && isOptStr(data, 'instagramUrl', 250)
+        && isOptStr(data, 'linkedinUrl', 250)
+        && isOptStr(data, 'aboutMission', 1500)
+        && isOptStr(data, 'aboutVision', 1500)
+        && isOptStr(data, 'aboutCommitment', 1500);
+    }
+
+    function isValidAccountingSettings(data) {
+      return data.keys().hasAll(['legalEntity', 'initialCashBalance', 'invoicePrefix', 'quotePrefix'])
+        && data.keys().hasOnly([
+          'legalEntity', 'taxIdIfu', 'rccm', 'bankDetails', 'mobileMoneyInfo',
+          'initialCashBalance', 'invoicePrefix', 'quotePrefix', 'invoiceFooterNote', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.legalEntity, 160)
+        && data.initialCashBalance is number
+        && data.initialCashBalance >= 0
+        && isNonEmptyStr(data.invoicePrefix, 16)
+        && isNonEmptyStr(data.quotePrefix, 16)
+        && isOptStr(data, 'taxIdIfu', 80)
+        && isOptStr(data, 'rccm', 80)
+        && isOptStr(data, 'bankDetails', 300)
+        && isOptStr(data, 'mobileMoneyInfo', 200)
+        && isOptStr(data, 'invoiceFooterNote', 400);
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll(['title', 'category', 'priceLabel', 'active', 'isIndicative'])
+        && data.keys().hasOnly([
+          'title', 'category', 'description', 'priceLabel', 'unit',
+          'precision', 'isIndicative', 'onQuote', 'active', 'sortOrder', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.title, 140)
+        && isNonEmptyStr(data.category, 60)
+        && isNonEmptyStr(data.priceLabel, 80)
+        && data.active is bool
+        && data.isIndicative is bool
+        && isOptStr(data, 'description', 800)
+        && isOptStr(data, 'unit', 60)
+        && isOptStr(data, 'precision', 250)
+        && (!( 'onQuote' in data ) || data.onQuote is bool)
+        && isOptNum(data, 'sortOrder');
+    }
+
+    function isValidFormation(data) {
+      return data.keys().hasAll(['title', 'level', 'duration', 'priceLabel', 'active'])
+        && data.keys().hasOnly([
+          'title', 'level', 'duration', 'objectives', 'prerequisites',
+          'priceLabel', 'nextSessionDate', 'capacity', 'enrolledCount',
+          'isIndicative', 'active', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.title, 160)
+        && isNonEmptyStr(data.level, 60)
+        && isNonEmptyStr(data.duration, 80)
+        && isNonEmptyStr(data.priceLabel, 80)
+        && data.active is bool
+        && isOptStr(data, 'objectives', 800)
+        && isOptStr(data, 'prerequisites', 300)
+        && isOptStr(data, 'nextSessionDate', 80)
+        && isOptNum(data, 'capacity')
+        && isOptNum(data, 'enrolledCount')
+        && (!( 'isIndicative' in data ) || data.isIndicative is bool);
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll(['formationId', 'formationTitle', 'fullName', 'phone', 'status', 'createdAt'])
+        && data.keys().hasOnly(['formationId', 'formationTitle', 'fullName', 'phone', 'email', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isSafeDocId(data.formationId)
+        && isNonEmptyStr(data.formationTitle, 160)
+        && isNonEmptyStr(data.fullName, 120)
+        && isNonEmptyStr(data.phone, 40)
+        && isOptStr(data, 'email', 120)
+        && isOptStr(data, 'message', 800)
+        && data.status in ['recue', 'a_confirmer', 'confirmee', 'en_cours', 'terminee', 'annulee'];
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['title', 'category', 'summary', 'clientAuthorized'])
+        && data.keys().hasOnly(['title', 'category', 'summary', 'clientAuthorized', 'year', 'deliverables', 'createdAt'])
+        && isNonEmptyStr(data.title, 140)
+        && isNonEmptyStr(data.category, 60)
+        && isNonEmptyStr(data.summary, 600)
+        && data.clientAuthorized is bool
+        && isOptStr(data, 'year', 10)
+        && isOptStr(data, 'deliverables', 200);
+    }
+
+    function isValidNews(data) {
+      return data.keys().hasAll(['title', 'kind', 'summary', 'publishedDate', 'active'])
+        && data.keys().hasOnly(['title', 'kind', 'summary', 'content', 'publishedDate', 'active', 'createdAt'])
+        && isNonEmptyStr(data.title, 160)
+        && data.kind in ['actualite', 'promotion', 'formation']
+        && isNonEmptyStr(data.summary, 400)
+        && isNonEmptyStr(data.publishedDate, 20)
+        && data.active is bool
+        && isOptStr(data, 'content', 2500);
+    }
+
+    function isValidFaq(data) {
+      return data.keys().hasAll(['theme', 'question', 'answer'])
+        && data.keys().hasOnly(['theme', 'question', 'answer', 'sortOrder'])
+        && isNonEmptyStr(data.theme, 60)
+        && isNonEmptyStr(data.question, 300)
+        && isNonEmptyStr(data.answer, 1500)
+        && isOptNum(data, 'sortOrder');
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().hasAll(['authorName', 'comment', 'rating', 'consentToPublish', 'approved', 'createdAt'])
+        && data.keys().hasOnly(['authorName', 'authorRole', 'serviceUsed', 'rating', 'comment', 'consentToPublish', 'approved', 'createdAt'])
+        && isNonEmptyStr(data.authorName, 100)
+        && isOptStr(data, 'authorRole', 100)
+        && isOptStr(data, 'serviceUsed', 100)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && isNonEmptyStr(data.comment, 800)
+        && data.consentToPublish is bool
+        && data.approved is bool;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'subject', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['fullName', 'phone', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && isNonEmptyStr(data.fullName, 120)
+        && isNonEmptyStr(data.phone, 40)
+        && isOptStr(data, 'email', 120)
+        && isNonEmptyStr(data.subject, 160)
+        && isNonEmptyStr(data.message, 2000)
+        && data.status in ['nouveau', 'traite', 'archive'];
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['refCode', 'clientName', 'clientPhone', 'category', 'description', 'quantity', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'refCode', 'clientName', 'clientPhone', 'clientEmail', 'category', 'serviceTitle',
+          'description', 'quantity', 'formatSpecs', 'desiredDeadline',
+          'attachmentName', 'attachmentType', 'attachmentSize', 'attachmentDataUrl',
+          'status', 'internalNote', 'publicNote', 'invoiceId', 'createdAt', 'updatedAt'
+        ])
+        && isSafeDocId(data.refCode)
+        && isNonEmptyStr(data.clientName, 120)
+        && isNonEmptyStr(data.clientPhone, 40)
+        && isOptStr(data, 'clientEmail', 120)
+        && isNonEmptyStr(data.category, 80)
+        && isOptStr(data, 'serviceTitle', 140)
+        && isNonEmptyStr(data.description, 2000)
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 1000000
+        && isOptStr(data, 'formatSpecs', 250)
+        && isOptStr(data, 'desiredDeadline', 60)
+        && isOptStr(data, 'attachmentName', 180)
+        && isOptStr(data, 'attachmentType', 100)
+        && isOptNum(data, 'attachmentSize')
+        && isOptStr(data, 'attachmentDataUrl', 350000)
+        && data.status in ['recue', 'a_preciser', 'devis_envoye', 'en_attente_validation', 'en_cours', 'prete', 'livree', 'annulee']
+        && isOptStr(data, 'internalNote', 1000)
+        && isOptStr(data, 'publicNote', 500)
+        && isOptStr(data, 'invoiceId', 128);
+    }
+
+    function isValidOrderTracking(data) {
+      return data.keys().hasAll(['refCode', 'category', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['refCode', 'category', 'status', 'publicNote', 'createdAt', 'updatedAt'])
+        && isSafeDocId(data.refCode)
+        && isNonEmptyStr(data.category, 80)
+        && data.status in ['recue', 'a_preciser', 'devis_envoye', 'en_attente_validation', 'en_cours', 'prete', 'livree', 'annulee']
+        && isOptStr(data, 'publicNote', 500);
+    }
+
+    function isValidClientRecord(data) {
+      return data.keys().hasAll(['name', 'phone', 'createdAt'])
+        && data.keys().hasOnly(['name', 'phone', 'email', 'address', 'company', 'notes', 'createdAt', 'updatedAt'])
+        && isNonEmptyStr(data.name, 140)
+        && isNonEmptyStr(data.phone, 40)
+        && isOptStr(data, 'email', 120)
+        && isOptStr(data, 'address', 250)
+        && isOptStr(data, 'company', 140)
+        && isOptStr(data, 'notes', 600);
+    }
+
+    function isValidQuote(data) {
+      return data.keys().hasAll(['quoteNumber', 'clientName', 'issueDate', 'subtotal', 'total', 'status', 'lines', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'quoteNumber', 'orderRef', 'clientName', 'clientPhone', 'clientEmail',
+          'issueDate', 'validityDays', 'discount', 'subtotal', 'total', 'notes',
+          'status', 'linesCount', 'lines', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.quoteNumber, 40)
+        && isOptStr(data, 'orderRef', 40)
+        && isNonEmptyStr(data.clientName, 140)
+        && isOptStr(data, 'clientPhone', 40)
+        && isOptStr(data, 'clientEmail', 120)
+        && isNonEmptyStr(data.issueDate, 20)
+        && isOptNum(data, 'validityDays')
+        && isOptNum(data, 'discount')
+        && data.subtotal is number && data.subtotal >= 0
+        && data.total is number && data.total >= 0
+        && isOptStr(data, 'notes', 1000)
+        && data.status in ['brouillon', 'envoye', 'accepte', 'refuse', 'expire']
+        && isOptNum(data, 'linesCount')
+        && data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 50
+        && data.lines[0] is map;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'invoiceNumber', 'sourceType', 'issueDate', 'clientName', 'lines',
+          'subtotal', 'discount', 'total', 'paidAmount', 'remainingAmount',
+          'paymentMethod', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invoiceNumber', 'sourceType', 'orderId', 'orderRef', 'issueDate',
+          'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'lines',
+          'subtotal', 'discount', 'total', 'paidAmount', 'remainingAmount',
+          'paymentMethod', 'observations', 'status', 'issuedBy', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.invoiceNumber, 40)
+        && data.sourceType in ['manuelle', 'commande']
+        && isOptStr(data, 'orderId', 128)
+        && isOptStr(data, 'orderRef', 40)
+        && isNonEmptyStr(data.issueDate, 20)
+        && isNonEmptyStr(data.clientName, 140)
+        && isOptStr(data, 'clientPhone', 40)
+        && isOptStr(data, 'clientEmail', 120)
+        && isOptStr(data, 'clientAddress', 250)
+        && data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 50
+        && data.lines[0] is map
+        && data.subtotal is number && data.subtotal >= 0
+        && data.discount is number && data.discount >= 0
+        && data.total is number && data.total >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.remainingAmount is number && data.remainingAmount >= 0
+        && data.paymentMethod in ['especes', 'mobile_money', 'virement', 'autre', 'differe']
+        && isOptStr(data, 'observations', 1200)
+        && data.status in ['brouillon', 'emise', 'payee', 'partiellement_payee', 'impayee', 'annulee', 'remboursee']
+        && isOptStr(data, 'issuedBy', 120)
+        && isNonEmptyStr(data.createdBy, 120);
+    }
+
+    function isValidInvoiceHistory(data) {
+      return data.keys().hasAll(['action', 'reason', 'actorEmail', 'createdAt'])
+        && data.keys().hasOnly(['action', 'reason', 'previousStatus', 'newStatus', 'previousTotal', 'newTotal', 'actorEmail', 'createdAt'])
+        && isNonEmptyStr(data.action, 60)
+        && isNonEmptyStr(data.reason, 500)
+        && isOptStr(data, 'previousStatus', 40)
+        && isOptStr(data, 'newStatus', 40)
+        && isOptNum(data, 'previousTotal')
+        && isOptNum(data, 'newTotal')
+        && data.actorEmail == 'ongsutiiyara39@gmail.com';
+    }
+
+    function isValidInvoicePayment(data) {
+      return data.keys().hasAll(['invoiceId', 'invoiceNumber', 'date', 'amount', 'method', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['invoiceId', 'invoiceNumber', 'date', 'amount', 'method', 'reference', 'note', 'cashEntryId', 'recordedBy', 'createdAt'])
+        && isSafeDocId(data.invoiceId)
+        && isNonEmptyStr(data.invoiceNumber, 40)
+        && isNonEmptyStr(data.date, 20)
+        && data.amount is number && data.amount > 0
+        && data.method in ['especes', 'mobile_money', 'virement', 'autre']
+        && isOptStr(data, 'reference', 120)
+        && isOptStr(data, 'note', 400)
+        && isOptStr(data, 'cashEntryId', 128)
+        && data.recordedBy == 'ongsutiiyara39@gmail.com';
+    }
+
+    function isValidCashEntry(data) {
+      return data.keys().hasAll(['date', 'motif', 'origin', 'amount', 'paymentMethod', 'isCorrection', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'date', 'motif', 'origin', 'amount', 'paymentMethod', 'invoiceRef',
+          'observation', 'isCorrection', 'correctionReason', 'originalEntryId',
+          'recordedBy', 'createdAt'
+        ])
+        && isNonEmptyStr(data.date, 20)
+        && isNonEmptyStr(data.motif, 250)
+        && isNonEmptyStr(data.origin, 140)
+        && data.amount is number && data.amount != 0
+        && data.paymentMethod in ['especes', 'mobile_money', 'virement', 'autre']
+        && isOptStr(data, 'invoiceRef', 60)
+        && isOptStr(data, 'observation', 600)
+        && data.isCorrection is bool
+        && isOptStr(data, 'correctionReason', 400)
+        && isOptStr(data, 'originalEntryId', 128)
+        && data.recordedBy == 'ongsutiiyara39@gmail.com';
+    }
+
+    function isValidCashExit(data) {
+      return data.keys().hasAll(['date', 'beneficiary', 'motif', 'category', 'amount', 'paymentMethod', 'isCorrection', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'date', 'beneficiary', 'motif', 'category', 'amount', 'paymentMethod',
+          'receiptName', 'receiptType', 'receiptDataUrl', 'observation',
+          'isCorrection', 'correctionReason', 'originalExitId', 'recordedBy', 'createdAt'
+        ])
+        && isNonEmptyStr(data.date, 20)
+        && isNonEmptyStr(data.beneficiary, 140)
+        && isNonEmptyStr(data.motif, 250)
+        && data.category in ['fournitures', 'transport', 'maintenance', 'achats', 'fonctionnement', 'autres']
+        && data.amount is number && data.amount != 0
+        && data.paymentMethod in ['especes', 'mobile_money', 'virement', 'autre']
+        && isOptStr(data, 'receiptName', 180)
+        && isOptStr(data, 'receiptType', 100)
+        && isOptStr(data, 'receiptDataUrl', 350000)
+        && isOptStr(data, 'observation', 600)
+        && data.isCorrection is bool
+        && isOptStr(data, 'correctionReason', 400)
+        && isOptStr(data, 'originalExitId', 128)
+        && data.recordedBy == 'ongsutiiyara39@gmail.com';
+    }
+
+    function isValidCashClosing(data) {
+      return data.keys().hasAll([
+          'date', 'openingBalance', 'totalCashIn', 'totalCashOut',
+          'theoreticalCashBalance', 'countedCashBalance', 'variance', 'closedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'date', 'openingBalance', 'totalCashIn', 'totalCashOut',
+          'theoreticalCashBalance', 'countedCashBalance', 'variance',
+          'varianceExplanation', 'closedBy', 'createdAt'
+        ])
+        && isNonEmptyStr(data.date, 20)
+        && data.openingBalance is number
+        && data.totalCashIn is number
+        && data.totalCashOut is number
+        && data.theoreticalCashBalance is number
+        && data.countedCashBalance is number
+        && data.variance is number
+        && isOptStr(data, 'varianceExplanation', 800)
+        && (data.variance == 0 || (data.varianceExplanation is string && data.varianceExplanation.size() >= 3))
+        && data.closedBy == 'ongsutiiyara39@gmail.com';
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'entityType', 'summary', 'actorEmail', 'createdAt'])
+        && data.keys().hasOnly(['action', 'entityType', 'entityId', 'summary', 'actorEmail', 'createdAt'])
+        && isNonEmptyStr(data.action, 100)
+        && isNonEmptyStr(data.entityType, 60)
+        && isOptStr(data, 'entityId', 128)
+        && isNonEmptyStr(data.summary, 600)
+        && isNonEmptyStr(data.actorEmail, 120)
+        && data.actorEmail == request.auth.token.email;
+    }
+
+    function isValidStaffRole(data) {
+      return data.keys().hasAll(['email', 'role', 'active'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'active', 'updatedAt'])
+        && isNonEmptyStr(data.email, 120)
+        && isOptStr(data, 'displayName', 120)
+        && data.role in ['super_admin', 'admin', 'responsable_formations', 'responsable_prestations']
+        && data.active is bool;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['year', 'seq'])
+        && data.keys().hasOnly(['year', 'seq', 'updatedAt'])
+        && data.year is number && data.year >= 2025 && data.year <= 2100
+        && data.seq is number && data.seq >= 0;
+    }
+
+    // =========================================================================
+    // 1. PUBLIC SHOWCASE COLLECTIONS (Public read, Staff write)
+    // =========================================================================
+    match /site_settings/{settingId} {
+      allow get, list: if true;
+      allow create, update: if isSafeDocId(settingId) && isStaff() && isValidSiteSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /services/{serviceId} {
+      allow get, list: if true;
+      allow create, update: if isSafeDocId(serviceId) && isStaff() && isValidService(incoming());
+      allow delete: if isSafeDocId(serviceId) && isStaff();
+    }
+
+    match /formations/{formationId} {
+      allow get, list: if true;
+      allow create, update: if isSafeDocId(formationId) && isStaff() && isValidFormation(incoming());
+      allow delete: if isSafeDocId(formationId) && isStaff();
+    }
+
+    match /projects/{projectId} {
+      allow get, list: if true;
+      allow create, update: if isSafeDocId(projectId) && isStaff() && isValidProject(incoming());
+      allow delete: if isSafeDocId(projectId) && isStaff();
+    }
+
+    match /news/{newsId} {
+      allow get, list: if true;
+      allow create, update: if isSafeDocId(newsId) && isStaff() && isValidNews(incoming());
+      allow delete: if isSafeDocId(newsId) && isStaff();
+    }
+
+    match /faqs/{faqId} {
+      allow get, list: if true;
+      allow create, update: if isSafeDocId(faqId) && isStaff() && isValidFaq(incoming());
+      allow delete: if isSafeDocId(faqId) && isStaff();
+    }
+
+    match /testimonials/{testimonialId} {
+      allow get: if existing().approved == true || isStaff();
+      allow list: if resource.data.approved == true || isStaff();
+      allow create: if isSafeDocId(testimonialId)
+        && isValidTestimonial(incoming())
+        && incoming().approved == false
+        && incoming().consentToPublish == true
+        && incoming().createdAt == request.time;
+      allow update: if isSafeDocId(testimonialId) && isStaff() && isValidTestimonial(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSafeDocId(testimonialId) && isStaff();
+    }
+
+    // =========================================================================
+    // 2. PUBLIC SUBMISSIONS & SPLIT-COLLECTION TRACKING (PII Isolated)
+    // =========================================================================
+    match /contact_messages/{msgId} {
+      allow get, list: if isStaff();
+      allow create: if isSafeDocId(msgId)
+        && isValidContactMessage(incoming())
+        && incoming().status == 'nouveau'
+        && incoming().createdAt == request.time;
+      allow update: if isSafeDocId(msgId) && isStaff() && isValidContactMessage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isSafeDocId(msgId) && isStaff();
+    }
+
+    match /training_registrations/{regId} {
+      allow get, list: if isStaff();
+      allow create: if isSafeDocId(regId)
+        && isValidRegistration(incoming())
+        && incoming().status == 'recue'
+        && incoming().createdAt == request.time;
+      allow update: if isSafeDocId(regId) && isStaff() && isValidRegistration(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isSafeDocId(regId) && isStaff();
+    }
+
+    // Full orders with PII: NO public read/list! Create allowed strictly with status='recue' and atomic order_tracking.
+    match /orders/{orderId} {
+      allow get, list: if isStaff();
+      allow create: if isSafeDocId(orderId)
+        && isValidOrder(incoming())
+        && incoming().status == 'recue'
+        && !('invoiceId' in incoming())
+        && !('internalNote' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/order_tracking/$(incoming().refCode));
+      allow update: if isSafeDocId(orderId) && isStaff() && isValidOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().refCode == existing().refCode
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'internalNote', 'publicNote', 'invoiceId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Public status lookup WITHOUT PII — single-doc get ONLY by exact reference code, NO list!
+    match /order_tracking/{refCode} {
+      allow get: if isSafeDocId(refCode);
+      allow list: if isStaff();
+      allow create: if isSafeDocId(refCode)
+        && isValidOrderTracking(incoming())
+        && incoming().refCode == refCode
+        && incoming().status == 'recue'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSafeDocId(refCode) && isStaff() && isValidOrderTracking(incoming())
+        && incoming().refCode == existing().refCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'publicNote', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3. COMMERCIAL / ADMIN MANAGEMENT (Separated from Accounting!)
+    // =========================================================================
+    match /clients/{clientId} {
+      allow get, list: if isStaff();
+      allow create: if isSafeDocId(clientId) && isStaff() && isValidClientRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isSafeDocId(clientId) && isStaff() && isValidClientRecord(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSafeDocId(clientId) && isAccountant();
+    }
+
+    match /quotes/{quoteId} {
+      allow get, list: if isStaff();
+      allow create: if isSafeDocId(quoteId) && isStaff() && isValidQuote(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSafeDocId(quoteId) && isStaff() && isValidQuote(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().quoteNumber == existing().quoteNumber
+        && incoming().updatedAt == request.time;
+      allow delete: if isSafeDocId(quoteId) && isStaff() && existing().status == 'brouillon';
+    }
+
+    match /staff_roles/{emailKey} {
+      allow get: if isAccountant() || (isSignedIn() && emailKey == request.auth.token.email);
+      allow list: if isAccountant();
+      allow create, update: if isValidId(emailKey) && isAccountant() && isValidStaffRole(incoming());
+      allow delete: if isValidId(emailKey) && isAccountant();
+    }
+
+    match /counters/{counterId} {
+      allow get: if isSafeDocId(counterId) && (isAccountant() || (counterId.matches('^quotes_.*') && isStaff()));
+      allow list: if false;
+      allow create, update: if isSafeDocId(counterId) && isValidCounter(incoming())
+        && (isAccountant() || (counterId.matches('^quotes_.*') && isStaff()));
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 4. PRIVATE ACCOUNTING MODULE — STRICTLY ongsutiiyara39@gmail.com ONLY
+    // =========================================================================
+    match /accounting_settings/{settingId} {
+      allow get, list: if isAccountant();
+      allow create, update: if isSafeDocId(settingId) && isAccountant() && isValidAccountingSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /invoices/{invoiceId} {
+      allow get, list: if isAccountant();
+      allow create: if isSafeDocId(invoiceId)
+        && isAccountant()
+        && isValidInvoice(incoming())
+        && incoming().createdBy == 'ongsutiiyara39@gmail.com'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSafeDocId(invoiceId)
+        && isAccountant()
+        && isValidInvoice(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          // Drafts can be freely edited before issuing
+          existing().status == 'brouillon'
+          // Issued invoices keep their original invoiceNumber & sourceType forever; corrections update payment/status/observations
+          || (
+            incoming().invoiceNumber == existing().invoiceNumber
+            && incoming().sourceType == existing().sourceType
+          )
+        );
+      // Only draft invoices may be deleted; issued invoices are immutable for audit compliance
+      allow delete: if isSafeDocId(invoiceId) && isAccountant() && existing().status == 'brouillon';
+
+      match /history/{historyId} {
+        allow get, list: if isAccountant();
+        allow create: if isSafeDocId(invoiceId)
+          && isSafeDocId(historyId)
+          && isAccountant()
+          && isValidInvoiceHistory(incoming())
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /invoice_payments/{paymentId} {
+      allow get, list: if isAccountant();
+      allow create: if isSafeDocId(paymentId)
+        && isAccountant()
+        && isValidInvoicePayment(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /cash_entries/{entryId} {
+      allow get, list: if isAccountant();
+      allow create: if isSafeDocId(entryId)
+        && isAccountant()
+        && isValidCashEntry(incoming())
+        && incoming().createdAt == request.time;
+      // Cash movements are append-only; corrections use a new correction entry (isCorrection=true)
+      allow update, delete: if false;
+    }
+
+    match /cash_exits/{exitId} {
+      allow get, list: if isAccountant();
+      allow create: if isSafeDocId(exitId)
+        && isAccountant()
+        && isValidCashExit(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /cash_closings/{closingId} {
+      allow get, list: if isAccountant();
+      allow create: if isSafeDocId(closingId)
+        && isAccountant()
+        && isValidCashClosing(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get, list: if isAccountant();
+      allow create: if isSafeDocId(logId)
+        && isStaff()
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

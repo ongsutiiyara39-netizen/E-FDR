@@ -1,0 +1,526 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Configuration publique du centre E-FDR SERVICE (coordonnées, horaires, liens sociaux, texte à propos).",
+      "type": "object",
+      "properties": {
+        "officialName": { "type": "string", "maxLength": 120 },
+        "commercialName": { "type": "string", "maxLength": 120 },
+        "slogan": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 250 },
+        "city": { "type": "string", "maxLength": 100 },
+        "hours": { "type": "string", "maxLength": 200 },
+        "facebookUrl": { "type": "string", "maxLength": 250 },
+        "instagramUrl": { "type": "string", "maxLength": 250 },
+        "linkedinUrl": { "type": "string", "maxLength": 250 },
+        "aboutMission": { "type": "string", "maxLength": 1500 },
+        "aboutVision": { "type": "string", "maxLength": 1500 },
+        "aboutCommitment": { "type": "string", "maxLength": 1500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officialName", "commercialName", "slogan", "phone", "email"]
+    },
+    "AccountingSettings": {
+      "title": "AccountingSettings",
+      "description": "Paramètres comptables et mentions légales configurables (réservé au comptable).",
+      "type": "object",
+      "properties": {
+        "legalEntity": { "type": "string", "maxLength": 160 },
+        "taxIdIfu": { "type": "string", "maxLength": 80 },
+        "rccm": { "type": "string", "maxLength": 80 },
+        "bankDetails": { "type": "string", "maxLength": 300 },
+        "mobileMoneyInfo": { "type": "string", "maxLength": 200 },
+        "initialCashBalance": { "type": "number" },
+        "invoicePrefix": { "type": "string", "maxLength": 16 },
+        "quotePrefix": { "type": "string", "maxLength": 16 },
+        "invoiceFooterNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["legalEntity", "initialCashBalance", "invoicePrefix", "quotePrefix"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Prestation et tarif indicatif FCFA proposé par E-FDR SERVICE.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 800 },
+        "priceLabel": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 60 },
+        "precision": { "type": "string", "maxLength": 250 },
+        "isIndicative": { "type": "boolean" },
+        "onQuote": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "priceLabel", "active", "isIndicative"]
+    },
+    "Formation": {
+      "title": "Formation",
+      "description": "Formation informatique ou bureautique dispensée par le centre.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "level": { "type": "string", "maxLength": 60 },
+        "duration": { "type": "string", "maxLength": 80 },
+        "objectives": { "type": "string", "maxLength": 800 },
+        "prerequisites": { "type": "string", "maxLength": 300 },
+        "priceLabel": { "type": "string", "maxLength": 80 },
+        "nextSessionDate": { "type": "string", "maxLength": 80 },
+        "capacity": { "type": "number" },
+        "enrolledCount": { "type": "number" },
+        "isIndicative": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "level", "duration", "priceLabel", "active"]
+    },
+    "TrainingRegistration": {
+      "title": "TrainingRegistration",
+      "description": "Inscription d'un apprenant à une formation.",
+      "type": "object",
+      "properties": {
+        "formationId": { "type": "string", "maxLength": 128 },
+        "formationTitle": { "type": "string", "maxLength": 160 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 800 },
+        "status": {
+          "type": "string",
+          "enum": ["recue", "a_confirmer", "confirmee", "en_cours", "terminee", "annulee"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["formationId", "formationTitle", "fullName", "phone", "status", "createdAt"]
+    },
+    "ProjectItem": {
+      "title": "ProjectItem",
+      "description": "Réalisation publiée dans la galerie publique.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "clientAuthorized": { "type": "boolean" },
+        "year": { "type": "string", "maxLength": 10 },
+        "deliverables": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "summary", "clientAuthorized"]
+    },
+    "NewsItem": {
+      "title": "NewsItem",
+      "description": "Actualité ou promotion du centre.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "kind": { "type": "string", "enum": ["actualite", "promotion", "formation"] },
+        "summary": { "type": "string", "maxLength": 400 },
+        "content": { "type": "string", "maxLength": 2500 },
+        "publishedDate": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "kind", "summary", "publishedDate", "active"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Question fréquente validée par le centre.",
+      "type": "object",
+      "properties": {
+        "theme": { "type": "string", "maxLength": 60 },
+        "question": { "type": "string", "maxLength": 300 },
+        "answer": { "type": "string", "maxLength": 1500 },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["theme", "question", "answer"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Témoignage client soumis à modération avant publication.",
+      "type": "object",
+      "properties": {
+        "authorName": { "type": "string", "maxLength": 100 },
+        "authorRole": { "type": "string", "maxLength": 100 },
+        "serviceUsed": { "type": "string", "maxLength": 100 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 800 },
+        "consentToPublish": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorName", "comment", "rating", "consentToPublish", "approved", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Message envoyé depuis le formulaire de contact public.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["nouveau", "traite", "archive"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "phone", "subject", "message", "status", "createdAt"]
+    },
+    "OrderRequest": {
+      "title": "OrderRequest",
+      "description": "Demande de prestation ou commande client (PII protégée, accessible au personnel autorisé).",
+      "type": "object",
+      "properties": {
+        "refCode": { "type": "string", "maxLength": 40 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientPhone": { "type": "string", "maxLength": 40 },
+        "clientEmail": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "serviceTitle": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "quantity": { "type": "number" },
+        "formatSpecs": { "type": "string", "maxLength": 250 },
+        "desiredDeadline": { "type": "string", "maxLength": 60 },
+        "attachmentName": { "type": "string", "maxLength": 180 },
+        "attachmentType": { "type": "string", "maxLength": 100 },
+        "attachmentSize": { "type": "number" },
+        "attachmentDataUrl": { "type": "string", "maxLength": 350000 },
+        "status": {
+          "type": "string",
+          "enum": ["recue", "a_preciser", "devis_envoye", "en_attente_validation", "en_cours", "prete", "livree", "annulee"]
+        },
+        "internalNote": { "type": "string", "maxLength": 1000 },
+        "publicNote": { "type": "string", "maxLength": 500 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refCode", "clientName", "clientPhone", "category", "description", "quantity", "status", "createdAt", "updatedAt"]
+    },
+    "OrderTracking": {
+      "title": "OrderTracking",
+      "description": "Vue publique sans données personnelles permettant le suivi par numéro de référence.",
+      "type": "object",
+      "properties": {
+        "refCode": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["recue", "a_preciser", "devis_envoye", "en_attente_validation", "en_cours", "prete", "livree", "annulee"]
+        },
+        "publicNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refCode", "category", "status", "createdAt", "updatedAt"]
+    },
+    "ClientRecord": {
+      "title": "ClientRecord",
+      "description": "Fiche client interne pour facturation et devis.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 250 },
+        "company": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "createdAt"]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Devis commercial numéroté.",
+      "type": "object",
+      "properties": {
+        "quoteNumber": { "type": "string", "maxLength": 40 },
+        "orderRef": { "type": "string", "maxLength": 40 },
+        "clientName": { "type": "string", "maxLength": 140 },
+        "clientPhone": { "type": "string", "maxLength": 40 },
+        "clientEmail": { "type": "string", "maxLength": 120 },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "validityDays": { "type": "number" },
+        "discount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "total": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["brouillon", "envoye", "accepte", "refuse", "expire"] },
+        "linesCount": { "type": "number" },
+        "lines": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quoteNumber", "clientName", "issueDate", "subtotal", "total", "status", "lines", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Facture comptable strictement réservée au comptable autorisé.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "sourceType": { "type": "string", "enum": ["manuelle", "commande"] },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderRef": { "type": "string", "maxLength": 40 },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "clientName": { "type": "string", "maxLength": 140 },
+        "clientPhone": { "type": "string", "maxLength": 40 },
+        "clientEmail": { "type": "string", "maxLength": 120 },
+        "clientAddress": { "type": "string", "maxLength": 250 },
+        "lines": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["especes", "mobile_money", "virement", "autre", "differe"] },
+        "observations": { "type": "string", "maxLength": 1200 },
+        "status": {
+          "type": "string",
+          "enum": ["brouillon", "emise", "payee", "partiellement_payee", "impayee", "annulee", "remboursee"]
+        },
+        "issuedBy": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "sourceType", "issueDate", "clientName", "lines", "subtotal", "discount", "total", "paidAmount", "remainingAmount", "paymentMethod", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InvoiceHistory": {
+      "title": "InvoiceHistory",
+      "description": "Historique immuable des créations, émissions, corrections et règlements d'une facture.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 60 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "previousStatus": { "type": "string", "maxLength": 40 },
+        "newStatus": { "type": "string", "maxLength": 40 },
+        "previousTotal": { "type": "number" },
+        "newTotal": { "type": "number" },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "reason", "actorEmail", "createdAt"]
+    },
+    "InvoicePayment": {
+      "title": "InvoicePayment",
+      "description": "Règlement enregistré sur une facture.",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 20 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["especes", "mobile_money", "virement", "autre"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 400 },
+        "cashEntryId": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceId", "invoiceNumber", "date", "amount", "method", "recordedBy", "createdAt"]
+    },
+    "CashEntry": {
+      "title": "CashEntry",
+      "description": "Entrée d'argent dans le journal de caisse ou encaissement électronique.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "motif": { "type": "string", "maxLength": 250 },
+        "origin": { "type": "string", "maxLength": 140 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["especes", "mobile_money", "virement", "autre"] },
+        "invoiceRef": { "type": "string", "maxLength": 60 },
+        "observation": { "type": "string", "maxLength": 600 },
+        "isCorrection": { "type": "boolean" },
+        "correctionReason": { "type": "string", "maxLength": 400 },
+        "originalEntryId": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "motif", "origin", "amount", "paymentMethod", "isCorrection", "recordedBy", "createdAt"]
+    },
+    "CashExit": {
+      "title": "CashExit",
+      "description": "Sortie d'argent / dépense du centre.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "beneficiary": { "type": "string", "maxLength": 140 },
+        "motif": { "type": "string", "maxLength": 250 },
+        "category": { "type": "string", "enum": ["fournitures", "transport", "maintenance", "achats", "fonctionnement", "autres"] },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["especes", "mobile_money", "virement", "autre"] },
+        "receiptName": { "type": "string", "maxLength": 180 },
+        "receiptType": { "type": "string", "maxLength": 100 },
+        "receiptDataUrl": { "type": "string", "maxLength": 350000 },
+        "observation": { "type": "string", "maxLength": 600 },
+        "isCorrection": { "type": "boolean" },
+        "correctionReason": { "type": "string", "maxLength": 400 },
+        "originalExitId": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "beneficiary", "motif", "category", "amount", "paymentMethod", "isCorrection", "recordedBy", "createdAt"]
+    },
+    "CashClosing": {
+      "title": "CashClosing",
+      "description": "Arrêté de caisse physique comparant solde théorique et montant réellement compté.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "openingBalance": { "type": "number" },
+        "totalCashIn": { "type": "number" },
+        "totalCashOut": { "type": "number" },
+        "theoreticalCashBalance": { "type": "number" },
+        "countedCashBalance": { "type": "number" },
+        "variance": { "type": "number" },
+        "varianceExplanation": { "type": "string", "maxLength": 800 },
+        "closedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "openingBalance", "totalCashIn", "totalCashOut", "theoreticalCashBalance", "countedCashBalance", "variance", "closedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Journal de sécurité et de traçabilité comptable et administrative.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "entityType", "summary", "actorEmail", "createdAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Affectation de rôle d'administration (séparé du droit comptable).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "responsable_formations", "responsable_prestations"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "active"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Compteur séquentiel de numérotation des factures et devis.",
+      "type": "object",
+      "properties": {
+        "year": { "type": "number" },
+        "seq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["year", "seq"]
+    }
+  },
+  "firestore": {
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "SiteSettings" },
+      "description": "Paramètres publics du site vitrine."
+    },
+    "/accounting_settings/{settingId}": {
+      "schema": { "$ref": "AccountingSettings" },
+      "description": "Paramètres comptables privés (comptable uniquement)."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "ServiceItem" },
+      "description": "Catalogue public des services et tarifs indicatifs."
+    },
+    "/formations/{formationId}": {
+      "schema": { "$ref": "Formation" },
+      "description": "Catalogue public des formations."
+    },
+    "/training_registrations/{regId}": {
+      "schema": { "$ref": "TrainingRegistration" },
+      "description": "Inscriptions aux formations (création publique, lecture/gestion staff)."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "ProjectItem" },
+      "description": "Galerie publique des réalisations autorisées."
+    },
+    "/news/{newsId}": {
+      "schema": { "$ref": "NewsItem" },
+      "description": "Actualités et promotions publiques."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "FaqItem" },
+      "description": "Questions fréquentes organisées par thèmes."
+    },
+    "/testimonials/{testimonialId}": {
+      "schema": { "$ref": "Testimonial" },
+      "description": "Avis clients soumis à modération."
+    },
+    "/contact_messages/{msgId}": {
+      "schema": { "$ref": "ContactMessage" },
+      "description": "Messages du formulaire de contact."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "OrderRequest" },
+      "description": "Commandes et demandes complètes (PII protégée)."
+    },
+    "/order_tracking/{refCode}": {
+      "schema": { "$ref": "OrderTracking" },
+      "description": "Suivi public sans PII par référence unique."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "ClientRecord" },
+      "description": "Répertoire clients interne."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "Quote" },
+      "description": "Devis commerciaux numérotés."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "Invoice" },
+      "description": "Factures privées (strictement réservé à ongsutiiyara39@gmail.com)."
+    },
+    "/invoices/{invoiceId}/history/{historyId}": {
+      "schema": { "$ref": "InvoiceHistory" },
+      "description": "Historique immuable de chaque facture."
+    },
+    "/invoice_payments/{paymentId}": {
+      "schema": { "$ref": "InvoicePayment" },
+      "description": "Règlements de factures."
+    },
+    "/cash_entries/{entryId}": {
+      "schema": { "$ref": "CashEntry" },
+      "description": "Entrées de caisse et encaissements."
+    },
+    "/cash_exits/{exitId}": {
+      "schema": { "$ref": "CashExit" },
+      "description": "Sorties de caisse et dépenses."
+    },
+    "/cash_closings/{closingId}": {
+      "schema": { "$ref": "CashClosing" },
+      "description": "Arrêtés de caisse physiques."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "AuditLog" },
+      "description": "Journal de traçabilité des opérations sensibles."
+    },
+    "/staff_roles/{emailKey}": {
+      "schema": { "$ref": "StaffRole" },
+      "description": "Liste des responsables autorisés à l'administration."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "Counter" },
+      "description": "Compteurs séquentiels de numérotation."
+    }
+  }
+}

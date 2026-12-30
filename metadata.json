@@ -1,0 +1,6 @@
+{
+  "name": "E-FDR SERVICE — ETS FIEF DES ROIS",
+  "description": "Plateforme web officielle d'ETS FIEF DES ROIS (E-FDR SERVICE) : site vitrine, commandes et devis en ligne, administration et espace comptable privé sécurisé.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
